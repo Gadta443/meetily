@@ -457,8 +457,7 @@ pub struct AudioCapture {
     // Audio enhancement processors (microphone only)
     noise_suppressor: Arc<std::sync::Mutex<Option<NoiseSuppressionProcessor>>>,
     high_pass_filter: Arc<std::sync::Mutex<Option<HighPassFilter>>>,
-    // EBU R128 normalizer for microphone audio (per-device, stateful)
-    normalizer: Arc<std::sync::Mutex<Option<LoudnessNormalizer>>>,
+    // Loudness normalization runs in AudioPipeline, after echo cancellation.
     #[cfg(target_os = "linux")]
     fallback_clock: Arc<std::sync::Mutex<(Option<f64>, u64)>>,
 }
@@ -517,7 +516,7 @@ impl AudioCapture {
 
         // Initialize audio enhancement processors for MICROPHONE ONLY
         // System audio doesn't need enhancement (already clean)
-        let (noise_suppressor, high_pass_filter, normalizer) = if matches!(device_type, DeviceType::Microphone) {
+        let (noise_suppressor, high_pass_filter) = if matches!(device_type, DeviceType::Microphone) {
             // Initialize noise suppression (RNNoise) at 48kHz - CONDITIONAL based on flag
             let ns = if super::ffmpeg_mixer::RNNOISE_APPLY_ENABLED {
                 match NoiseSuppressionProcessor::new(TARGET_SAMPLE_RATE) {
@@ -543,23 +542,11 @@ impl AudioCapture {
                 Some(filter)
             };
 
-            // Initialize EBU R128 normalizer (professional loudness standard)
-            let norm = match LoudnessNormalizer::new(1, TARGET_SAMPLE_RATE) {
-                Ok(normalizer) => {
-                    info!("✅ EBU R128 normalizer initialized for microphone '{}' (target: -23 LUFS)", device.name);
-                    Some(normalizer)
-                }
-                Err(e) => {
-                    warn!("⚠️ Failed to create normalizer for microphone: {}, normalization disabled", e);
-                    None
-                }
-            };
-
-            (ns, hpf, norm)
+            (ns, hpf)
         } else {
             // System audio: no enhancement needed
             info!("ℹ️ System audio '{}' captured raw (no enhancement)", device.name);
-            (None, None, None)
+            (None, None)
         };
 
         // CRITICAL FIX: Initialize persistent resampler to preserve energy across chunks
@@ -629,7 +616,6 @@ impl AudioCapture {
             resampler_chunk_size: RESAMPLER_CHUNK_SIZE,
             noise_suppressor: Arc::new(std::sync::Mutex::new(noise_suppressor)),
             high_pass_filter: Arc::new(std::sync::Mutex::new(high_pass_filter)),
-            normalizer: Arc::new(std::sync::Mutex::new(normalizer)),
             // Using global recording time for sync
         }
     }
@@ -770,8 +756,9 @@ impl AudioCapture {
         }
 
         // AUDIO ENHANCEMENT PIPELINE (Microphone Only)
-        // Processing order is critical: high-pass → noise suppression → normalization
-        // This ensures noise is removed before being amplified by the normalizer
+        // high-pass → noise suppression here; loudness normalization follows
+        // echo cancellation in AudioPipeline (a canceller must see the mic
+        // before any time-varying gain or limiting).
         if matches!(self.device_type, DeviceType::Microphone) {
             // STEP 1: Apply high-pass filter to remove low-frequency rumble (< 80 Hz)
             if let Ok(mut hpf_lock) = self.high_pass_filter.lock() {
@@ -816,20 +803,6 @@ impl AudioCapture {
                 }
             }
 
-            // STEP 3: Apply EBU R128 normalization (professional loudness standard)
-            if let Ok(mut normalizer_lock) = self.normalizer.lock() {
-                if let Some(ref mut normalizer) = *normalizer_lock {
-                    mono_data = normalizer.normalize_loudness(&mono_data);
-
-                    // Log normalization occasionally for debugging
-                    let chunk_id = self.chunk_counter.load(std::sync::atomic::Ordering::SeqCst);
-                    if chunk_id % 200 == 0 && !mono_data.is_empty() {
-                        let rms = (mono_data.iter().map(|&x| x * x).sum::<f32>() / mono_data.len() as f32).sqrt();
-                        let peak = mono_data.iter().map(|&x| x.abs()).fold(0.0f32, f32::max);
-                        debug!("🎤 After normalization chunk {}: RMS={:.4}, Peak={:.4}", chunk_id, rms, peak);
-                    }
-                }
-            }
         }
 
         // Create audio chunk with stream-specific timestamp (get ID first for logging)
@@ -1012,6 +985,13 @@ pub struct AudioPipeline {
     mixer: ProfessionalAudioMixer,
     // Recording sender for pre-mixed audio
     recording_sender_for_mixed: Option<mpsc::UnboundedSender<AudioChunk>>,
+    /// EBU R128 loudness for the mic, applied after echo cancellation: a
+    /// canceller needs the mic without time-varying gain or limiting.
+    mic_normalizer: Option<LoudnessNormalizer>,
+    /// Removes speaker playback from the mic, with the system window as the
+    /// reference, before the windows are mixed (macOS).
+    #[cfg(target_os = "macos")]
+    echo_canceller: Option<super::echo_cancellation::MicEchoCanceller>,
 }
 
 impl AudioPipeline {
@@ -1025,6 +1005,7 @@ impl AudioPipeline {
         mic_device_kind: super::device_detection::InputDeviceKind,
         system_device_name: String,
         system_device_kind: super::device_detection::InputDeviceKind,
+        mic_and_system: bool,
     ) -> Result<Self> {
         // Log device characteristics for adaptive buffering
         info!("🎛️ AudioPipeline initializing with device characteristics:");
@@ -1074,6 +1055,34 @@ impl AudioPipeline {
         let ring_buffer = AudioMixerRingBuffer::new(sample_rate);
         let mixer = ProfessionalAudioMixer::new(sample_rate);
 
+        let mic_normalizer = match LoudnessNormalizer::new(1, sample_rate) {
+            Ok(normalizer) => {
+                info!("✅ EBU R128 normalizer initialized for microphone (target: -23 LUFS)");
+                Some(normalizer)
+            }
+            Err(e) => {
+                warn!("⚠️ Failed to create normalizer for microphone: {}, normalization disabled", e);
+                None
+            }
+        };
+
+        // Needs both sources: the system audio is the canceller's reference.
+        // Left on with headphones: with no echo in the mic the model leaves the
+        // voice as it is, and the output route can change mid-call.
+        #[cfg(target_os = "macos")]
+        let echo_canceller = if !mic_and_system {
+            None
+        } else if std::env::var("MEETILY_AEC").as_deref() == Ok("off") {
+            info!("🔇 Mic echo cancellation off: MEETILY_AEC=off");
+            None
+        } else {
+            super::echo_cancellation::MicEchoCanceller::new(sample_rate)
+                .map_err(|e| warn!("🔇 Mic echo cancellation unavailable: {e}"))
+                .ok()
+        };
+        #[cfg(not(target_os = "macos"))]
+        let _ = mic_and_system;
+
         // Note: target_chunk_duration_ms is ignored - VAD controls segmentation now
         let _ = target_chunk_duration_ms;
 
@@ -1091,6 +1100,9 @@ impl AudioPipeline {
             ring_buffer,
             mixer,
             recording_sender_for_mixed: None,  // Will be set by manager
+            mic_normalizer,
+            #[cfg(target_os = "macos")]
+            echo_canceller,
         })
     }
 
@@ -1142,15 +1154,34 @@ impl AudioPipeline {
         Ok(())
     }
 
+    /// Echo cancellation (macOS), then mic loudness normalization, of one
+    /// aligned window, before it is mixed and passed to the VADs.
+    fn condition_mic(&mut self, mic_window: &mut Vec<f32>, sys_window: &mut Vec<f32>) {
+        #[cfg(target_os = "macos")]
+        if let Some(aec) = self.echo_canceller.as_mut() {
+            aec.process(mic_window, sys_window);
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = sys_window;
+        self.normalize_mic(mic_window);
+    }
+
+    fn normalize_mic(&mut self, mic_window: &mut Vec<f32>) {
+        if let Some(normalizer) = self.mic_normalizer.as_mut() {
+            *mic_window = normalizer.normalize_loudness(mic_window);
+        }
+    }
+
     fn mix_ready(&mut self, flush: bool, timestamp: f64) {
         loop {
             #[cfg(target_os = "linux")]
             let window = self.ring_buffer.extract_aligned(flush);
             #[cfg(not(target_os = "linux"))]
             let window = { let _ = flush; self.ring_buffer.extract_window() };
-            let Some((mic, system)) = window else { break; };
+            let Some((mut mic, mut system)) = window else { break; };
             #[cfg(target_os = "linux")]
             let timestamp = { let _ = timestamp; (self.ring_buffer.position.unwrap() - mic.len() as u64) as f64 / self.sample_rate as f64 };
+            self.condition_mic(&mut mic, &mut system);
             self.emit_mixed_window(&mic, &system, timestamp);
         }
     }
@@ -1217,7 +1248,15 @@ impl AudioPipeline {
         // Mix the samples still waiting for a full window, so the end of the
         // recording is not lost.
         #[cfg(not(target_os = "linux"))]
-        while let Some((mic_window, sys_window)) = self.ring_buffer.extract_remaining() {
+        while let Some((mut mic_window, mut sys_window)) = self.ring_buffer.extract_remaining() {
+            self.condition_mic(&mut mic_window, &mut sys_window);
+            self.emit_mixed_window(&mic_window, &sys_window, 0.0);
+        }
+        // The canceller holds back its last LEAD_MS; release it before the VADs
+        // flush. Stop sends several flush signals: only the first gets audio.
+        #[cfg(target_os = "macos")]
+        if let Some((mut mic_window, sys_window)) = self.echo_canceller.as_mut().and_then(|aec| aec.drain()) {
+            self.normalize_mic(&mut mic_window);
             self.emit_mixed_window(&mic_window, &sys_window, 0.0);
         }
         match self.mic_vad.flush() {
@@ -1277,6 +1316,7 @@ impl AudioPipelineManager {
         mic_device_kind: super::device_detection::InputDeviceKind,
         system_device_name: String,
         system_device_kind: super::device_detection::InputDeviceKind,
+        mic_and_system: bool,
     ) -> Result<()> {
         // Log device information for adaptive buffering
         info!("🎙️ Starting pipeline with device info:");
@@ -1298,6 +1338,7 @@ impl AudioPipelineManager {
             mic_device_kind,
             system_device_name,
             system_device_kind,
+            mic_and_system,
         )?;
         state.set_audio_sender(audio_sender.clone());
 
