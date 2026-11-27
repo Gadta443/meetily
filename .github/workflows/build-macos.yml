@@ -164,6 +164,7 @@ jobs:
           cargo test --lib summary::memory
           cargo test --lib summary::llm_client::lmstudio_tests
           cargo test --lib summary::processor::tests::final_report_prompt
+          cargo test --lib meeting_detector
 
       - name: Build Tauri app (with code signing)
         if: ${{ github.event.inputs.sign-build == 'true' }}

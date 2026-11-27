@@ -43,6 +43,7 @@ pub mod config;
 pub mod console_utils;
 pub mod database;
 pub mod doodle;
+pub mod meeting_detector;
 pub mod notifications;
 pub mod ollama;
 pub mod onboarding;
@@ -631,6 +632,9 @@ pub fn run() {
                 log::error!("Failed to create system tray: {}", e);
             }
 
+            // Silent auto-record of Zoom / Teams / Slack / Meet calls (macOS only; no-op elsewhere)
+            meeting_detector::start(_app.handle().clone());
+
             // Initialize notification system with proper defaults
             log::info!("Initializing notification system...");
             let app_for_notif = _app.handle().clone();
@@ -733,6 +737,8 @@ pub fn run() {
             start_recording,
             stop_recording,
             is_recording,
+            meeting_detector::get_auto_record_settings,
+            meeting_detector::set_auto_record_enabled,
             get_transcription_status,
             read_audio_file,
             save_transcript,
