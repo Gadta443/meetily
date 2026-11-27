@@ -649,6 +649,50 @@ fn mid_sentence_capitalised(text: &str) -> BTreeSet<String> {
 
 const TEMPLATE_WORDS: &str = "summary key decisions decision me my others action items task due exact quote time owner none noted in this section not stated open questions question discussion highlights unclear title needs checking the a an monday tuesday wednesday thursday friday saturday sunday january february march april may june july august september october november december english";
 
+/// One action-item table row, used by the meeting-memory learning code.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct TableRow {
+    pub section: String,
+    pub task: String,
+    /// Rebuilt as `"| " + cells.join(" | ") + " |"`.
+    pub row: String,
+}
+
+/// Rows of the "My ..." / "... Action Items" tables. The "Corrected by transcript check" and
+/// "Needs checking" sections are ignored.
+pub(crate) fn action_table_rows(markdown: &str) -> Vec<TableRow> {
+    let r = rx();
+    let mut out: Vec<TableRow> = Vec::new();
+    for (title, body) in split_sections(markdown) {
+        let t = match title {
+            Some(t) => t,
+            None => continue,
+        };
+        let tl = t.to_lowercase();
+        if !tl.contains("action") || tl.contains("corrected by") || tl.contains("needs checking") {
+            continue;
+        }
+        let task_idx = if tl.starts_with("my") { 0 } else { 1 };
+        for l in &body {
+            if !l.trim().starts_with('|') || r.table_sep.is_match(l) || r.table_header.is_match(l) {
+                continue;
+            }
+            let c = cells(l);
+            if c.iter().any(|x| x.to_lowercase().contains("none noted"))
+                || !c.iter().any(|x| !x.trim().is_empty())
+            {
+                continue;
+            }
+            let task = match c.get(task_idx) {
+                Some(task) => task.trim().to_string(),
+                None => continue,
+            };
+            out.push(TableRow { section: t.clone(), task, row: format!("| {} |", c.join(" | ")) });
+        }
+    }
+    out
+}
+
 /// Check generated notes against the transcript. Returns the corrected markdown and a report.
 /// Transcripts with fewer than 5 parseable lines are returned unchanged.
 pub fn guard_summary(markdown: &str, transcript: &str) -> (String, GuardReport) {

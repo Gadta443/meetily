@@ -17,7 +17,7 @@ use chrono::{DateTime, Duration, SecondsFormat, Utc};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::{LazyLock, Mutex};
-use tauri::{AppHandle, Runtime};
+use tauri::{AppHandle, Manager, Runtime};
 
 
 static SUMMARY_START_LOCK: LazyLock<tokio::sync::Mutex<()>> =
@@ -108,10 +108,37 @@ pub async fn api_save_meeting_summary<R: Runtime>(
     }
     let pool = state.db_manager.pool();
 
+    // Meeting memory: remember the stored (pre-save) result so the AI original can be compared
+    // with the user's edit afterwards. Best effort; never affects the save itself.
+    let memory_dir = _app.path().app_data_dir().ok();
+    let previous_result: Option<serde_json::Value> = if memory_dir.is_some() {
+        SummaryProcessesRepository::get_summary_data(pool, &meeting_id)
+            .await
+            .ok()
+            .flatten()
+            .and_then(|p| p.result)
+            .and_then(|r| serde_json::from_str(&r).ok())
+    } else {
+        None
+    };
 
     match SummaryProcessesRepository::update_meeting_summary(pool, &meeting_id, &summary).await {
         Ok(true) => {
             log_info!("Summary saved successfully for meeting_id: {}", meeting_id);
+            if let Some(dir) = memory_dir {
+                let learn_id = meeting_id.clone();
+                let learn_summary = summary.clone();
+                tokio::task::spawn_blocking(move || {
+                    if let Err(e) = crate::summary::memory::learn_from_saved_summary(
+                        &dir,
+                        &learn_id,
+                        previous_result.as_ref(),
+                        &learn_summary,
+                    ) {
+                        log_warn!("Meeting memory update skipped for {}: {}", learn_id, e);
+                    }
+                });
+            }
             Ok(serde_json::json!({
                 "message": "Meeting summary saved successfully"
             }))
