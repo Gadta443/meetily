@@ -1,3 +1,4 @@
+use crate::summary::guard::guard_summary;
 use crate::summary::llm_client::{generate_summary, LLMProvider};
 use crate::summary::templates::Template;
 use once_cell::sync::Lazy;
@@ -75,6 +76,14 @@ fn should_retry_chunk_failure(
     attempt < MAX_CHUNK_ATTEMPTS
         && !cancellation_token.is_some_and(CancellationToken::is_cancelled)
 }
+
+const ACCURACY_RULES: &str = r#"**ACCURACY RULES (most important):**
+- Every fact must come from the transcript. Never guess, infer or fill gaps. Missing information is better than wrong information.
+- An action item needs someone who agreed to do it or accepted it. NOT action items: ideas that were rejected or parked, tasks someone declined, tasks cancelled later, plans that depend on a condition with no owner, tasks already done, hypotheticals, wishes.
+- If a task was reassigned or its deadline changed later in the meeting, use the final owner and deadline, and quote the line where it was finalised.
+- "Exact quote": copy 5 to 25 consecutive words exactly as written in ONE transcript line. No paraphrasing, no "...". "Time": that line's timestamp exactly as written.
+- "Due": copy the timing words as spoken (for example "Friday the fifth", "before month end"). If no timing was said for that task, write "Not stated". Never invent or convert dates.
+- Copy names, amounts and numbers exactly as they appear in the transcript."#;
 
 const ENGLISH_BASE_SUMMARY_INSTRUCTION: &str =
     "**Write the summary/report in English regardless of transcript language; non-English prose is invalid.**";
@@ -241,6 +250,8 @@ fn build_final_report_system_prompt(
 6. Output **only** the completed Markdown report.
 7. Do not include reasoning, thinking, self-correction, decision strategy, or any meta-commentary sections — output only the completed Markdown report.
 8. If unsure about something, omit it.
+
+{ACCURACY_RULES}
 
 **SECTION-SPECIFIC INSTRUCTIONS:**
 {section_instructions}
@@ -511,8 +522,10 @@ pub(crate) async fn generate_meeting_summary(
             (cleaned.markdown, successful_chunk_count, stage_reasoning_stripped)
         };
 
-    let (final_markdown, normalization_fallback) =
-        match resolve_final_language_action(summary_language, detected_transcript_language) {
+    let final_action = resolve_final_language_action(summary_language, detected_transcript_language);
+    let guard_applies = !matches!(final_action, FinalLanguageAction::Translate(_));
+    let (mut final_markdown, normalization_fallback) =
+        match final_action {
             FinalLanguageAction::Translate(language) => {
                 let translated = translate_markdown(
                     client, provider, model_name, api_key, &english_markdown, language,
@@ -541,6 +554,17 @@ pub(crate) async fn generate_meeting_summary(
             }
             FinalLanguageAction::ReturnEnglish => (english_markdown.clone(), false),
         };
+
+    if guard_applies {
+        let (guarded, report) = guard_summary(&final_markdown, text);
+        info!(
+            "Transcript guard: {} flagged, {} corrected, {} not found",
+            report.flagged.len(),
+            report.fixes.len(),
+            report.not_found.len()
+        );
+        final_markdown = guarded;
+    }
 
     Ok(GeneratedMeetingSummary {
         final_markdown,
@@ -687,6 +711,7 @@ mod tests {
 
         assert!(prompt.contains(ENGLISH_BASE_SUMMARY_INSTRUCTION));
         assert!(prompt.contains("SECTION-SPECIFIC INSTRUCTIONS"));
+        assert!(prompt.contains(ACCURACY_RULES));
     }
 
     #[test]

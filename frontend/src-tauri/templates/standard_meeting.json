@@ -1,27 +1,40 @@
 {
   "name": "Standard Meeting Notes",
-  "description": "A standard template for general meetings, focusing on key outcomes and actions.",
+  "description": "Meeting notes with decisions, separate action item tables for you and others, and open questions. Every item is tied to a quote and timestamp so it can be checked.",
   "sections": [
     {
       "title": "Summary",
-      "instruction": "Provide a brief, one-paragraph executive summary of the entire meeting.",
+      "instruction": "One paragraph stating what the meeting covered and concluded. Use only facts said in the transcript; no opinions, predictions or praise",
       "format": "paragraph"
     },
     {
       "title": "Key Decisions",
-      "instruction": "List the most important decisions made during the meeting.",
-      "format": "list"
+      "instruction": "Only things the group explicitly agreed or settled (for example \"let's go with\", \"agreed\", \"final\"). Not ideas that were rejected, parked or left undecided. End each item with its timestamp in square brackets",
+      "format": "list",
+      "item_format": "- Decision [MM:SS]"
     },
     {
-      "title": "Action Items",
-      "instruction": "List all assigned tasks with their owners and due date. Always add reference transcript segment and timestamp in the table.",
+      "title": "My Action Items",
+      "instruction": "Every task that the person labelled \"Me\" committed to or accepted, including casual or indirect commitments such as \"I'll take that\", \"leave it with me\", \"let me look into\", \"I'll send\", \"I can sort\". Read every \"Me:\" line for these. If none, write \"None noted in this section.\"",
       "format": "list",
-      "item_format": "| **Owner** | Task | Due | Reference Transcript Segment | Segment Time stamp |\n| --- | --- | --- | --- | --- |"
+      "item_format": "| Task | Due | Exact quote | Time |\n| --- | --- | --- | --- |"
+    },
+    {
+      "title": "Others' Action Items",
+      "instruction": "Every task that a named remote participant committed to or accepted. Owner is the person's name exactly as it appears in the transcript; if you cannot tell who it is, write \"Unclear\"",
+      "format": "list",
+      "item_format": "| Owner | Task | Due | Exact quote | Time |\n| --- | --- | --- | --- | --- |"
+    },
+    {
+      "title": "Open Questions",
+      "instruction": "Questions or issues raised but explicitly left unresolved. End each item with its timestamp in square brackets",
+      "format": "list",
+      "item_format": "- Question [MM:SS]"
     },
     {
       "title": "Discussion Highlights",
-      "instruction": "Summarize the main topics of discussion, key arguments, and important insights.",
-      "format": "paragraph"
+      "instruction": "Short bullet points on the main topics and why decisions were made, using only what was said",
+      "format": "list"
     }
   ]
 }
