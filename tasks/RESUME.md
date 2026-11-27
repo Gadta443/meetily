@@ -16,9 +16,10 @@ are built (one install, then Ray grants permissions once). Do not ask Ray questi
 ## Plan / progress (update as you go)
 - [x] T01 Me vs Others, T02 echo cancellation, thinking off, T03 guarded notes (CI 6/6 tests pass, run 45988655313)
 - [x] Meetily settings: custom-openai -> LM Studio qwen/qwen3.5-9b, temp 0.3, top_p 0.8; built-in 4B deleted
-- [ ] T04 auto-record (Rust + frontend) - spec tasks/T04-auto-record.md
-- [ ] T05 meeting memory + learning from edits - spec tasks/T05-meeting-memory.md
-- [ ] T05b LM Studio: load qwen at 32k via POST /api/v1/models/load before summarising (custom-openai + localhost)
-- [ ] T06 review pipeline: ~/Developer/meetily-ops/review (python + launchd + headless claude) + scorecard artifact
-- [ ] Login item: Meetily starts at login (for auto-record) + LM Studio server at login
+- [ ] T04 auto-record (Rust + frontend) - spec tasks/T04-auto-record.md - Sonnet builder in worktree ../meetily-t04 (branch t04-auto-record)
+- [ ] T05 meeting memory + learning from edits (+ LM Studio 32k load) - Sonnet builder in ../meetily-t05 (branch t05-memory)
+- [ ] T06 review pipeline: ~/Developer/meetily-ops/review (review_watch.py, REVIEW_PROMPT.md, scorecard_page.py) - written; test with REVIEW_TEST=1 REVIEW_APP_DIR/REVIEW_OUT on scratch copy; then publish empty scorecard, install LaunchAgent com.ray.meetily-review (600 s)
+- [x] Login item: Meetily (hidden) in login items; LaunchAgent com.ray.lmstudio-server runs ~/Developer/meetily-ops/lmstudio-server.sh
 - [ ] One CI build, install, final ntfy, mark STATUS: DONE, remove resume agent (launchctl bootout com.ray.meetily-resume)
+
+If builders' worktrees have uncommitted/committed work after an interruption: review their branch diff, then merge into me-vs-others.
