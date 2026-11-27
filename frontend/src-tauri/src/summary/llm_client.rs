@@ -76,7 +76,8 @@ pub fn build_openai_compat_chat_body(
         max_tokens: max_tokens_val,
         temperature: temperature_val,
         top_p: top_p_val,
-        reasoning_effort: (*provider == LLMProvider::Ollama).then_some("none"),
+        // Fork: also turn thinking off for custom OpenAI endpoints (LM Studio honours this, not enable_thinking).
+        reasoning_effort: matches!(provider, LLMProvider::Ollama | LLMProvider::CustomOpenAI).then_some("none"),
     })
 }
 
@@ -440,7 +441,9 @@ pub(crate) async fn generate_summary(
         let error_body = await_or_cancel(response.text(), cancellation_token)
             .await?
             .unwrap_or_else(|error| format!("Failed to read LLM error response body: {error}"));
-        if provider != &LLMProvider::Ollama || !ollama_rejects_reasoning_effort(status, &error_body) {
+        if !matches!(provider, LLMProvider::Ollama | LLMProvider::CustomOpenAI)
+            || !ollama_rejects_reasoning_effort(status, &error_body)
+        {
             warn!("{}", llm_http_failure_log_message(provider, status, error_body.len()));
             return Err(format!(
                 "LLM API request failed with status {}: {}",
@@ -448,7 +451,7 @@ pub(crate) async fn generate_summary(
             ));
         }
 
-        warn!("Ollama rejected reasoning_effort; retrying once without it");
+        warn!("{} rejected reasoning_effort; retrying once without it", provider_name(provider));
         let mut retry_body = request_body;
         retry_body
             .as_object_mut()
@@ -585,7 +588,6 @@ mod tests {
             LLMProvider::OpenAI,
             LLMProvider::Groq,
             LLMProvider::OpenRouter,
-            LLMProvider::CustomOpenAI,
         ] {
             assert!(build_openai_compat_chat_body(&provider, "model", "sys", "user", None, None, None)
                 .get("reasoning_effort")
@@ -601,6 +603,7 @@ mod tests {
         assert_eq!(custom["max_tokens"], 12);
         assert_eq!(custom["temperature"].as_f64(), Some(0.3_f32 as f64));
         assert_eq!(custom["top_p"].as_f64(), Some(0.8_f32 as f64));
+        assert_eq!(custom["reasoning_effort"], "none");
     }
 
     #[test]
