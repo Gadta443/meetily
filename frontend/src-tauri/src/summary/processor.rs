@@ -238,6 +238,21 @@ fn build_final_report_system_prompt(
     section_instructions: &str,
     clean_template_markdown: &str,
 ) -> String {
+    build_final_report_system_prompt_with_memory(section_instructions, clean_template_markdown, "")
+}
+
+/// Same as `build_final_report_system_prompt`, with the meeting-memory block (may be empty)
+/// inserted after the accuracy rules and before the section-specific instructions.
+fn build_final_report_system_prompt_with_memory(
+    section_instructions: &str,
+    clean_template_markdown: &str,
+    memory_block: &str,
+) -> String {
+    let memory_section = if memory_block.trim().is_empty() {
+        String::new()
+    } else {
+        format!("{}\n\n", memory_block.trim())
+    };
     format!(
         r#"You are an expert meeting summarizer. Generate a final meeting report by filling in the provided Markdown template based on the source text. Transcript lines may be prefixed "Me:" (the user who recorded the meeting) or "Others:" (all remote participants combined); use this to attribute action items, and treat "Others" as unknown individual people.
 
@@ -253,7 +268,7 @@ fn build_final_report_system_prompt(
 
 {ACCURACY_RULES}
 
-**SECTION-SPECIFIC INSTRUCTIONS:**
+{memory_section}**SECTION-SPECIFIC INSTRUCTIONS:**
 {section_instructions}
 
 <template>
@@ -397,6 +412,15 @@ pub(crate) async fn generate_meeting_summary(
     }
     info!("Starting summary generation with provider: {:?}, model: {}", provider, model_name);
 
+    // Meeting memory: fix known mis-hearings in the transcript (used for the LLM and the guard)
+    // and prepare the lessons block for the final-report prompt.
+    let memory = app_data_dir
+        .map(|dir| crate::summary::memory::load(dir))
+        .unwrap_or_default();
+    let corrected_text = memory.apply_glossary(text);
+    let text: &str = corrected_text.as_str();
+    let memory_block = memory.prompt_block();
+
     let total_tokens = rough_token_count(text);
     let (mut english_markdown, successful_chunk_count, mut reasoning_stripped) =
         if let Some(cached) = resolve_cached_english(cached_english, summary_language) {
@@ -499,10 +523,18 @@ pub(crate) async fn generate_meeting_summary(
             }
 
             info!("Generating final markdown report with template: {}", template_id);
-            let final_system_prompt = build_final_report_system_prompt(
+            let final_system_prompt = build_final_report_system_prompt_with_memory(
                 &template.to_section_instructions(),
                 &template.to_markdown_structure(),
+                &memory_block,
             );
+            crate::summary::llm_client::ensure_lmstudio_context(
+                client,
+                provider,
+                model_name,
+                custom_openai_endpoint,
+            )
+            .await;
             let mut final_user_prompt =
                 format!("<transcript_chunks>\n{content_to_summarize}\n</transcript_chunks>\n");
             if !custom_prompt.is_empty() {
@@ -712,6 +744,17 @@ mod tests {
         assert!(prompt.contains(ENGLISH_BASE_SUMMARY_INSTRUCTION));
         assert!(prompt.contains("SECTION-SPECIFIC INSTRUCTIONS"));
         assert!(prompt.contains(ACCURACY_RULES));
+        assert!(!prompt.contains("MEETING MEMORY"));
+    }
+
+    #[test]
+    fn final_report_prompt_places_memory_between_rules_and_sections() {
+        let block = "**MEETING MEMORY (lessons from past meetings):**\nRules:\n- r";
+        let prompt = build_final_report_system_prompt_with_memory("Fill", "# T", block);
+        let rules_at = prompt.find(ACCURACY_RULES).unwrap();
+        let memory_at = prompt.find("MEETING MEMORY").unwrap();
+        let sections_at = prompt.find("**SECTION-SPECIFIC INSTRUCTIONS:**").unwrap();
+        assert!(rules_at < memory_at && memory_at < sections_at);
     }
 
     #[test]

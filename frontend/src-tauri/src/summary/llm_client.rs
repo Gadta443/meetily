@@ -993,3 +993,196 @@ fn provider_name(provider: &LLMProvider) -> &str {
         LLMProvider::CustomOpenAI => "Custom OpenAI",
     }
 }
+
+// ---------------------------------------------------------------------------
+// LM Studio: make sure the model is loaded with a 32k context
+// ---------------------------------------------------------------------------
+
+const LMSTUDIO_PORT: u16 = 1234;
+const LMSTUDIO_MIN_CONTEXT: u64 = 32768;
+const LMSTUDIO_LOAD_TIMEOUT: Duration = Duration::from_secs(240);
+
+/// `http://localhost:1234` style base when `endpoint` points at a local LM Studio, else None.
+fn lmstudio_base(endpoint: &str) -> Option<String> {
+    let url = reqwest::Url::parse(endpoint.trim()).ok()?;
+    let host = url.host_str()?;
+    if host != "localhost" && host != "127.0.0.1" {
+        return None;
+    }
+    if url.port() != Some(LMSTUDIO_PORT) {
+        return None;
+    }
+    Some(format!("{}://{}:{}", url.scheme(), host, LMSTUDIO_PORT))
+}
+
+/// Outcome of looking for `model` in an LM Studio `GET /api/v1/models` response.
+#[derive(Debug, PartialEq, Eq)]
+enum LmStudioModelState {
+    /// Loaded with at least the wanted context length.
+    LoadedBigEnough,
+    /// Known model that is not loaded, or loaded with a smaller context.
+    NeedsLoad,
+    /// No entry whose `key` equals the model name.
+    Unknown,
+}
+
+fn lmstudio_model_state(models: &serde_json::Value, model: &str, min_context: u64) -> LmStudioModelState {
+    let entry = models
+        .get("models")
+        .and_then(|m| m.as_array())
+        .and_then(|list| {
+            list.iter()
+                .find(|e| e.get("key").and_then(|k| k.as_str()) == Some(model))
+        });
+    let entry = match entry {
+        Some(e) => e,
+        None => return LmStudioModelState::Unknown,
+    };
+    let big_enough = entry
+        .get("loaded_instances")
+        .and_then(|i| i.as_array())
+        .map(|instances| {
+            instances.iter().any(|inst| {
+                inst.get("config")
+                    .and_then(|c| c.get("context_length"))
+                    .and_then(|n| n.as_u64())
+                    .map_or(false, |n| n >= min_context)
+            })
+        })
+        .unwrap_or(false);
+    if big_enough {
+        LmStudioModelState::LoadedBigEnough
+    } else {
+        LmStudioModelState::NeedsLoad
+    }
+}
+
+/// When the provider is a local LM Studio (CustomOpenAI on localhost:1234), make sure the model is
+/// loaded with a 32k context before the final-report call. Never fails: every problem is logged
+/// as a warning and the summary continues.
+pub(crate) async fn ensure_lmstudio_context(
+    client: &Client,
+    provider: &LLMProvider,
+    model_name: &str,
+    custom_openai_endpoint: Option<&str>,
+) {
+    if *provider != LLMProvider::CustomOpenAI {
+        return;
+    }
+    let base = match custom_openai_endpoint.and_then(lmstudio_base) {
+        Some(b) => b,
+        None => return,
+    };
+
+    let models_url = format!("{}/api/v1/models", base);
+    let listing = match client
+        .get(&models_url)
+        .timeout(Duration::from_secs(10))
+        .send()
+        .await
+    {
+        Ok(resp) if resp.status().is_success() => match resp.json::<serde_json::Value>().await {
+            Ok(v) => v,
+            Err(e) => {
+                warn!("LM Studio model list could not be parsed: {}", e);
+                return;
+            }
+        },
+        Ok(resp) => {
+            warn!("LM Studio model list request returned {}", resp.status());
+            return;
+        }
+        Err(e) => {
+            warn!("LM Studio model list request failed: {}", e);
+            return;
+        }
+    };
+
+    match lmstudio_model_state(&listing, model_name, LMSTUDIO_MIN_CONTEXT) {
+        LmStudioModelState::LoadedBigEnough => {
+            info!("LM Studio: {} already loaded with >= {} context", model_name, LMSTUDIO_MIN_CONTEXT);
+            return;
+        }
+        LmStudioModelState::Unknown => {
+            warn!("LM Studio: model '{}' not found in the model list; not loading", model_name);
+            return;
+        }
+        LmStudioModelState::NeedsLoad => {}
+    }
+
+    info!("LM Studio: loading {} with context_length {}", model_name, LMSTUDIO_MIN_CONTEXT);
+    let load_url = format!("{}/api/v1/models/load", base);
+    let body = serde_json::json!({ "model": model_name, "context_length": LMSTUDIO_MIN_CONTEXT });
+    match client
+        .post(&load_url)
+        .json(&body)
+        .timeout(LMSTUDIO_LOAD_TIMEOUT)
+        .send()
+        .await
+    {
+        Ok(resp) if resp.status().is_success() => {
+            info!("LM Studio: {} loaded with {} context", model_name, LMSTUDIO_MIN_CONTEXT);
+        }
+        Ok(resp) => warn!("LM Studio load request returned {}", resp.status()),
+        Err(e) => warn!("LM Studio load request failed: {}", e),
+    }
+}
+
+#[cfg(test)]
+mod lmstudio_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn listing(contexts: &[u64]) -> serde_json::Value {
+        let instances: Vec<serde_json::Value> = contexts
+            .iter()
+            .map(|c| json!({"id": "qwen/qwen3.5-9b", "config": {"context_length": c, "parallel": 4}}))
+            .collect();
+        json!({"models": [
+            {"type": "llm", "key": "qwen/qwen3.5-9b", "loaded_instances": instances},
+            {"type": "embedding", "key": "embed", "loaded_instances": []}
+        ]})
+    }
+
+    #[test]
+    fn only_local_lmstudio_endpoints_are_recognised() {
+        assert_eq!(lmstudio_base("http://localhost:1234/v1").as_deref(), Some("http://localhost:1234"));
+        assert_eq!(lmstudio_base("http://127.0.0.1:1234").as_deref(), Some("http://127.0.0.1:1234"));
+        assert!(lmstudio_base("http://localhost:11434/v1").is_none());
+        assert!(lmstudio_base("http://192.168.1.5:1234/v1").is_none());
+        assert!(lmstudio_base("https://api.example.com/v1").is_none());
+        assert!(lmstudio_base("not a url").is_none());
+    }
+
+    #[test]
+    fn model_state_is_read_from_the_real_response_shape() {
+        assert_eq!(
+            lmstudio_model_state(&listing(&[32768]), "qwen/qwen3.5-9b", 32768),
+            LmStudioModelState::LoadedBigEnough
+        );
+        assert_eq!(
+            lmstudio_model_state(&listing(&[65536]), "qwen/qwen3.5-9b", 32768),
+            LmStudioModelState::LoadedBigEnough
+        );
+        assert_eq!(
+            lmstudio_model_state(&listing(&[8192]), "qwen/qwen3.5-9b", 32768),
+            LmStudioModelState::NeedsLoad
+        );
+        assert_eq!(
+            lmstudio_model_state(&listing(&[8192, 32768]), "qwen/qwen3.5-9b", 32768),
+            LmStudioModelState::LoadedBigEnough
+        );
+        assert_eq!(
+            lmstudio_model_state(&listing(&[]), "qwen/qwen3.5-9b", 32768),
+            LmStudioModelState::NeedsLoad
+        );
+        assert_eq!(
+            lmstudio_model_state(&listing(&[32768]), "other", 32768),
+            LmStudioModelState::Unknown
+        );
+        assert_eq!(
+            lmstudio_model_state(&json!({"unexpected": 1}), "x", 32768),
+            LmStudioModelState::Unknown
+        );
+    }
+}
