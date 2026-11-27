@@ -230,7 +230,7 @@ fn build_final_report_system_prompt(
     clean_template_markdown: &str,
 ) -> String {
     format!(
-        r#"You are an expert meeting summarizer. Generate a final meeting report by filling in the provided Markdown template based on the source text.
+        r#"You are an expert meeting summarizer. Generate a final meeting report by filling in the provided Markdown template based on the source text. Transcript lines may be prefixed "Me:" (the user who recorded the meeting) or "Others:" (all remote participants combined); use this to attribute action items, and treat "Others" as unknown individual people.
 
 **CRITICAL INSTRUCTIONS:**
 1. {ENGLISH_BASE_SUMMARY_INSTRUCTION}
@@ -409,7 +409,7 @@ pub(crate) async fn generate_meeting_summary(
                     let prompt = build_chunk_summary_user_prompt(chunk);
                     for attempt in 1..=MAX_CHUNK_ATTEMPTS {
                         let result = match generate_summary(
-                            client, provider, model_name, api_key, "You are an expert meeting summarizer.",
+                            client, provider, model_name, api_key, "You are an expert meeting summarizer. Transcript lines may be prefixed \"Me:\" (the user who recorded the meeting) or \"Others:\" (all remote participants combined); use this to attribute action items, and treat \"Others\" as unknown individual people.",
                             &prompt, ollama_endpoint, custom_openai_endpoint, max_tokens, temperature,
                             top_p, app_data_dir, cancellation_token,
                         )

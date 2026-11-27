@@ -9,7 +9,7 @@ use rubato::{Resampler, SincFixedIn, SincInterpolationParameters, SincInterpolat
 use super::devices::AudioDevice;
 use super::recording_state::{AudioChunk, AudioError, RecordingState, DeviceType};
 use super::audio_processing::{audio_to_mono, LoudnessNormalizer, NoiseSuppressionProcessor, HighPassFilter};
-use super::vad::{ContinuousVadProcessor};
+use super::vad::{ContinuousVadProcessor, SpeechSegment};
 
 /// How long a silence must last before the VAD closes a speech segment, and
 /// therefore how long the audio clips handed to the ASR engine are.
@@ -978,7 +978,8 @@ pub struct AudioPipeline {
     receiver: mpsc::UnboundedReceiver<AudioChunk>,
     transcription_sender: mpsc::UnboundedSender<AudioChunk>,
     state: Arc<RecordingState>,
-    vad_processor: ContinuousVadProcessor,
+    mic_vad: ContinuousVadProcessor,
+    sys_vad: ContinuousVadProcessor,
     sample_rate: u32,
     chunk_id_counter: u64,
     last_summary_time: std::time::Instant,
@@ -1036,7 +1037,10 @@ impl AudioPipeline {
         // indefinitely and withheld live transcript emission, so live and batch
         // deliberately diverge. Bounded live segments under continuous speech
         // are tracked in #756.
-        let vad_processor =
+        // Separate VAD per source so each transcript segment keeps its speaker (mic vs system)
+        let mic_vad =
+            ContinuousVadProcessor::new(sample_rate, VAD_REDEMPTION_TIME_MS)?;
+        let sys_vad =
             ContinuousVadProcessor::new(sample_rate, VAD_REDEMPTION_TIME_MS)?;
         info!(
             "VAD-driven pipeline: segments dispatched per speech burst (redemption_time={}ms)",
@@ -1054,7 +1058,8 @@ impl AudioPipeline {
             receiver,
             transcription_sender,
             state,
-            vad_processor,
+            mic_vad,
+            sys_vad,
             sample_rate,
             chunk_id_counter: 0,
             last_summary_time: std::time::Instant::now(),
@@ -1137,30 +1142,13 @@ impl AudioPipeline {
         // Previous 2x gain was causing excessive limiting/distortion
         let mixed_with_gain = mixed_clean;
 
-        // STEP 3: Send mixed audio for transcription (VAD + Whisper)
-        match self.vad_processor.process_audio(&mixed_with_gain) {
-            Ok(speech_segments) => {
-                for segment in speech_segments {
-                    let duration_ms = segment.end_timestamp_ms - segment.start_timestamp_ms;
-                    if segment.samples.len() >= 800 {
-                        self.log_stats.record_segment(duration_ms);
-                        let transcription_chunk = AudioChunk {
-                            data: segment.samples,
-                            sample_rate: 16000,
-                            timestamp: segment.start_timestamp_ms / 1000.0,
-                            chunk_id: self.chunk_id_counter,
-                            device_type: DeviceType::Microphone,
-                        };
-                        if self.transcription_sender.send(transcription_chunk).is_err() {
-                            self.log_stats.send_failures += 1;
-                        } else {
-                            self.chunk_id_counter += 1;
-                        }
-                    } else {
-                        self.log_stats.short += 1;
-                    }
-                }
-            }
+        // STEP 3: Run VAD separately on mic and system audio, tagging each segment by source
+        match self.mic_vad.process_audio(mic_window) {
+            Ok(speech_segments) => self.dispatch_segments(speech_segments, DeviceType::Microphone),
+            Err(error) => self.log_stats.record_vad_failure(VadOperation::Process, &error),
+        }
+        match self.sys_vad.process_audio(sys_window) {
+            Ok(speech_segments) => self.dispatch_segments(speech_segments, DeviceType::System),
             Err(error) => self.log_stats.record_vad_failure(VadOperation::Process, &error),
         }
 
@@ -1177,32 +1165,38 @@ impl AudioPipeline {
         }
     }
 
+    fn dispatch_segments(&mut self, segments: Vec<SpeechSegment>, device_type: DeviceType) {
+        for segment in segments {
+            let duration_ms = segment.end_timestamp_ms - segment.start_timestamp_ms;
+            if segment.samples.len() >= 800 {
+                self.log_stats.record_segment(duration_ms);
+                let transcription_chunk = AudioChunk {
+                    data: segment.samples,
+                    sample_rate: 16000,
+                    timestamp: segment.start_timestamp_ms / 1000.0,
+                    chunk_id: self.chunk_id_counter,
+                    device_type: device_type.clone(),
+                };
+                if self.transcription_sender.send(transcription_chunk).is_err() {
+                    self.log_stats.send_failures += 1;
+                } else {
+                    self.chunk_id_counter += 1;
+                }
+            } else {
+                self.log_stats.short += 1;
+            }
+        }
+    }
+
     fn flush_remaining_audio(&mut self) -> Result<()> {
         #[cfg(target_os = "linux")]
         self.mix_ready(true, 0.0);
-        match self.vad_processor.flush() {
-            Ok(final_segments) => {
-                for segment in final_segments {
-                    let duration_ms = segment.end_timestamp_ms - segment.start_timestamp_ms;
-                    if segment.samples.len() >= 800 {
-                        self.log_stats.record_segment(duration_ms);
-                        let transcription_chunk = AudioChunk {
-                            data: segment.samples,
-                            sample_rate: 16000,
-                            timestamp: segment.start_timestamp_ms / 1000.0,
-                            chunk_id: self.chunk_id_counter,
-                            device_type: DeviceType::Microphone,
-                        };
-                        if self.transcription_sender.send(transcription_chunk).is_err() {
-                            self.log_stats.send_failures += 1;
-                        } else {
-                            self.chunk_id_counter += 1;
-                        }
-                    } else {
-                        self.log_stats.short += 1;
-                    }
-                }
-            }
+        match self.mic_vad.flush() {
+            Ok(final_segments) => self.dispatch_segments(final_segments, DeviceType::Microphone),
+            Err(error) => self.log_stats.record_vad_failure(VadOperation::Flush, &error),
+        }
+        match self.sys_vad.flush() {
+            Ok(final_segments) => self.dispatch_segments(final_segments, DeviceType::System),
             Err(error) => self.log_stats.record_vad_failure(VadOperation::Flush, &error),
         }
         Ok(())

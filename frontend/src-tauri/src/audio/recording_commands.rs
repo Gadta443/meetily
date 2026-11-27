@@ -611,6 +611,10 @@ pub async fn start_recording_with_meeting_name<R: Runtime>(
                     display_time: update.timestamp.clone(), // Use wall-clock timestamp for display
                     confidence: update.confidence,
                     sequence_id: update.sequence_id,
+                    speaker: match update.source.as_str() {
+                        "mic" | "system" => Some(update.source.clone()),
+                        _ => None,
+                    },
                 };
 
                 // Save to recording manager
@@ -825,6 +829,10 @@ pub async fn start_recording_with_devices_and_meeting<R: Runtime>(
                     display_time: update.timestamp.clone(), // Use wall-clock timestamp for display
                     confidence: update.confidence,
                     sequence_id: update.sequence_id,
+                    speaker: match update.source.as_str() {
+                        "mic" | "system" => Some(update.source.clone()),
+                        _ => None,
+                    },
                 };
 
                 // Save to recording manager
