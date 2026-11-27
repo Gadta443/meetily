@@ -39,6 +39,13 @@ export class UpdateService {
    * @returns Promise with update information
    */
   async checkForUpdates(force = false): Promise<UpdateInfo> {
+    // Personal fork: auto-updates are disabled so an official Meetily release
+    // can't replace this build.
+    const UPDATES_DISABLED = true;
+    if (UPDATES_DISABLED) {
+      return { available: false, currentVersion: await getVersion() };
+    }
+
     // Prevent concurrent update checks
     if (this.updateCheckInProgress) {
       throw new Error('Update check already in progress');
