@@ -1,0 +1,26 @@
+{
+ "flagged": [
+  [
+   "My Action Items",
+   "quote looks like a request to someone else, not your own commitment"
+  ],
+  [
+   "My Action Items",
+   "quote not found in transcript"
+  ],
+  [
+   "My Action Items",
+   "quote looks like a request to someone else, not your own commitment"
+  ],
+  [
+   "Open Questions",
+   "not supported by the transcript near that timestamp"
+  ]
+ ],
+ "fixes": [
+  "Me: \"Organize and upload before/after photos of both flats to shared drive\" due date \"Before tax filing\" removed (not said in the transcript)",
+  "Mr. Phiri: \"Send tile code and sample photo via WhatsApp\" due date \"Immediately after call\" removed (not said in the transcript)",
+  "Chilufya: \"Verify tax treatment of repairs vs. improvements (ZRA guidance)\" due date \"Before tax filing\" removed (not said in the transcript)"
+ ],
+ "not_found": []
+}

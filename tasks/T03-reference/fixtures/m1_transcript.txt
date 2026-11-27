@@ -1,0 +1,311 @@
+[00:00] Me: Okay, I think I'm recording now. Can everyone hear me alright? Mwila, I see you're on mute but your little green box is moving.
+[00:07] Others: Sorry, sorry, yes, I'm here. Can you hear me now? I had the wrong microphone selected, it was using the laptop one and the fan is very loud today.
+[00:14] Others: I can hear you both. Morning, Natasha. Morning, Mwila. Is everyone else in the waiting room or are we still missing people?
+[00:20] Me: I think Bupe and Kondwani are just joining. Chanda, you're here, I can see you. How is the weather over there? It was absolutely pouring when I left home.
+[00:29] Others: Ah, it has not stopped since six this morning. The road near my place is basically a river. I walked the last bit with my shoes in my hand, I'm not joking.
+[00:38] Others: That's the first proper rains, hey. Every year the drains in Kabulonga get blocked and then everyone acts surprised. Morning everyone, I'm here, Bupe is here, sorry I'm a minute late.
+[00:48] Others: Me too, Kondwani here. Can you all see my screen or is it just my face? Okay, good, I won't share anything yet.
+[00:55] Me: Great, so that's all five of us. Thanks for making the time, I know Monday mornings are a lot. This is the launch planning call for the Kaloba Crafts marketplace, the one where we pin down what has to be true before we go live with the first group of sellers.
+[01:09] Me: Just so you know, I'm recording this on my side so I can write up notes afterwards, because last time we all remembered different things. If anyone minds, say so now.
+[01:18] Others: No problem from me. Honestly I prefer it, then I can stop writing everything down in my notebook and actually listen.
+[01:24] Others: Fine with me too. Just don't share the part where I complain about the rain.
+[01:29] Me: No promises. Okay, here is how I'd like to run the hour. First, payments, because that's the thing that can block us. Mobile money, the aggregator, the sandbox, the fees. Then the commission and seller onboarding. Then delivery. Then marketing and launch week. And the last fifteen minutes or so is finance and what I need to take to the board on the twelfth.
+[01:52] Others: That order makes sense. Can I add one small thing for the end, the return policy? Because customers will ask about it the first day and I don't think we've written anything down.
+[02:00] Me: Yes, put it under delivery, we'll cover returns there. Everything else, shout if I miss it.
+[02:06] Me: Quick framing before we dive in. Today is the first of December. Our target for the soft launch is Saturday the twentieth of December. That's three weeks from Saturday. It's not a public launch, it's the pilot sellers and their friends and family and a few hundred customers from the waiting list. The public push is January.
+[02:27] Others: Right, and that Saturday date, is that locked or is that still a wish? Because I want to know how aggressive I need to be with the build.
+[02:35] Me: It's a target I'd like us to either confirm or kill by the end of this call. So keep it in your head, and we'll come back to it at the end. Let's start with payments. Chanda, you've been talking to the aggregator, where are we?
+[02:50] Others: Okay, so, um, short version, it's mostly good news with one annoying thing. We've been using the PayLink Zambia sandbox for about two weeks now. The collection flow works, so a buyer enters their number, gets the prompt on their phone, approves it with the PIN, and we get a callback to our server saying it succeeded.
+[03:12] Others: That works for both MTN and Airtel, which was the big question. One integration, two networks. We don't need to write separate code for each one, it's all behind the PayLink API.
+[03:23] Me: That's really good, because I was worried we'd have to maintain two integrations. So just to be clear, buyers can pay with mobile many from either network and it comes through the same endpoint?
+[03:34] Others: Mobile money, yes, either network, same endpoint. The only difference is a field in the request that says which network, and we can even auto-detect that from the number prefix, but I'd rather let the buyer pick, it's fewer mistakes.
+[03:48] Others: Sorry to interrupt, what about Zamtel? I know it's small but a lot of the sellers in, um, Chawama and Matero use Zamtel Kwacha.
+[03:57] Others: Zamtel isn't in the sandbox yet. PayLink say it's on their roadmap for the first quarter. For the pilot I think we just say MTN and Airtel and, you know, we live with it.
+[04:08] Me: Okay, I'll note that. Mwila, is that a problem for any of your pilot sellers? Do you know how many are on Zamtel?
+[04:15] Others: I think two out of the eight, and one of them also has an Airtel line. So it's really only one person who can't receive payouts. Not a blocker.
+[04:26] Others: Wait, eight? I thought we agreed on five pilot sellers. Did that change?
+[04:32] Me: It's something I want to talk about in the seller section, hold that thought, Bupe. Chanda, you said one annoying thing.
+[04:40] Others: Yes. So the annoying thing is the callbacks. When the buyer pays, PayLink sends a webhook to us. In the sandbox it's reliable, but their docs say that in production sometimes the callback comes twice, or comes late, even ten minutes late. So if our server isn't careful, we could mark an order as paid twice, or never mark it as paid because the callback got lost.
+[05:08] Others: Which is the kind of bug that costs real money, right? Double credit to a seller, or a buyer who paid and sees nothing.
+[05:15] Others: Exactly. So I need to build what's called idempotent handling, basically each payment has a reference, and if we see the same reference again we ignore it. And a fallback where if we haven't heard back in say two minutes we ask PayLink directly, hey, what happened to this payment? A status check.
+[05:36] Me: And how big a piece of work is that? Is that days or weeks?
+[05:41] Others: The core of it is, uh, maybe four or five days if nothing weird happens. Plus testing. The payout side, sending money to sellers, is the same pattern in reverse, so I'd build both together.
+[05:55] Me: Okay. Can I put you down for the webhook and payout handling, all of it, done and tested by Wednesday the tenth? That gives us two days of buffer before the board meeting on the twelfth, and a week and a bit before the soft launch.
+[06:10] Others: Wednesday the tenth. Yeah, that's doable. Okay, yes. I'll own that, the callbacks and the payouts, both. Wednesday the tenth.
+[06:19] Me: Perfect, thank you. Now, the sandbox is one thing, but we can't take real money until we have production credentials. Where are we with that?
+[06:28] Others: That's the other part. PayLink need a few documents before they issue live keys. Certificate of incorporation, tax clearance, a letter from the bank confirming the settlement account, and a signed merchant agreement. Kondwani has most of those, I think.
+[06:44] Others: I have the incorporation and the tax clearance, those are in the shared drive. The bank letter I requested last Tuesday and they said five working days, which is, um, tomorrow, supposedly. The merchant agreement is still sitting with me to sign.
+[06:59] Others: Then in that case, is it Kondwani who talks to PayLink about the live keys, or Natasha?
+[07:05] Me: I'll take that one. I have the relationship with their account manager anyway. Let me chase the production credentials once Kondwani sends me the documents, and in the meantime I'll ask them whether we can get the sandbox extended with the bigger test limits so Chanda can do the load testing.
+[07:23] Others: Yes please, because right now the sandbox caps us at, I think, fifty transactions an hour, and that's not enough to test what happens when two hundred people check out at once on launch Saturday.
+[07:35] Others: Is two hundred at once realistic? On day one? I mean, I would love that but...
+[07:41] Others: Not at once, but a good launch in WhatsApp status can cause a burst. Last month Bupe's preview post got what, thirty people clicking within a minute?
+[07:51] Others: Forty-one, but yes, point taken.
+[07:55] Me: Chanda, would you be willing to run a proper load test once we have the higher limit? Something like two hundred simultaneous checkouts, and tell us what breaks?
+[08:04] Others: Yeah, sure, I can take that. I'd do it after the webhook work is in, so, the end of the following week probably. I don't want to promise a date until I see the new limits.
+[08:15] Me: That's fine, no date, just do it before we go live. Okay. Kondwani, the fee. You flagged something in the spreadsheet last week about what PayLink actually charges us.
+[08:26] Others: Yes. So the number in the old model was two percent per collection. The actual contract says two and a half percent per collection, plus a flat payout fee when we send money out to a seller's wallet, I think it's K1.50 per payout. Which doesn't sound like much, but on small orders it hurts.
+[08:48] Others: What's a small order? What's the average basket we're expecting?
+[08:53] Others: The model assumed about K180. On K180 the two and a half percent is K4.50 and then the payout fee, so around K6, which is, um, three and a bit percent of the order just in payment costs.
+[09:08] Others: Hang on, sorry, my connection is, I'm going to... can you hear me? I think I'm... [dropped]
+[09:14] Others: Bupe, you're frozen. We lost you. I think the rain is hitting everyone's internet today.
+[09:22] Me: Give her a second, she'll rejoin. Kondwani, keep going, because this matters for the commission discussion.
+[09:30] Others: Sure. So if the commission we charge the seller is, say, seven percent, and about three percent goes straight to PayLink, we keep four percent. On a K180 order that's about K7 for us to cover hosting, support, the courier subsidy, everything.
+[09:48] Others: That's thin. That's very thin.
+[09:52] Others: It's thin but it's early, and the volumes will help. I'm not saying it's wrong, I'm saying everybody should see the number. I'd like to redo the model with the correct fees and with a payout batching option, so we send one payout per seller per day instead of one per order, which would cut that K1.50 a lot.
+[10:12] Me: Would you be able to update the model, correct PayLink fees, the daily batching scenario, and send the whole team the new version? I need those numbers for the board one-pager as well.
+[10:24] Others: Yes. Give me until Tuesday the ninth. I can do it sooner, but I want to wait until the bank letter arrives so I'm sure about the settlement terms.
+[10:34] Me: Tuesday the ninth is fine. Thank you.
+[10:38] Others: Okay, I'm back. Sorry! Did I miss anything big? My screen just went white and then I got the little spinning thing.
+[10:45] Others: Only the fees. Short version, PayLink is two and a half percent plus a payout charge, so Kondwani is redoing the model by next Tuesday.
+[10:54] Others: Okay. That actually affects what I want to say on the seller messaging, so I'll bring it up later.
+[11:00] Me: Good. One more payments item and then we move on. Do we all agree PayLink is the only provider for version one? Because I keep getting emails from two other aggregators who want to pitch us, and I'd rather not spend our time on demos if we've already decided.
+[11:16] Others: From the engineering side, one provider is strongly preferred. Every extra integration is another set of callbacks and another set of weird failure modes. We can add a second one in the new year if we need redundancy.
+[11:30] Others: From finance, also yes, PayLink has the best rate we've been quoted, and the other two wanted a monthly minimum.
+[11:38] Me: Okay, so that's decided. PayLink Zambia is our only mobile money provider for the launch, MTN and Airtel, no Zamtel until they support it, and I'll tell the other two aggregators thanks but no thanks.
+[11:52] Others: Should I say anything to the sellers about Zamtel, or just wait for someone to ask?
+[11:58] Me: Wait for someone to ask, and tell them it's coming in the first quarter. Don't promise a date.
+[12:08] Me: Alright, commission and seller onboarding. Mwila, you've been the one talking to the sellers most, so let me hand it over for a minute. What are you hearing?
+[12:17] Others: So, um, okay. I've now spoken in person or on the phone to all eight of the sellers we shortlisted. Beaders, a woman who does chitenge bags, two basket weavers from Chilanga, a carver who does the little wooden animals, someone who does leather sandals, a lady with candles and soaps, and a guy who paints on canvas.
+[12:42] Others: The painter, is that Kelvin? The one with the stall at Arcades?
+[12:46] Others: Yes, Kelvin. He is very keen. He already asked me when he can upload.
+[12:52] Others: Okay, but my question from before, why eight? We said five. The plan was five so that support doesn't blow up on us.
+[13:00] Me: Fair challenge, so let me explain. Five was the original number. But when Mwila did the visits, three more were already set up, they had photos, they had stock, they were asking to join, and I didn't want to turn them away and lose them to the competitor on Facebook. My proposal is eight for the soft launch. Does anyone see a problem with eight?
+[13:23] Others: From support and marketing, I think eight is better actually. Five sellers looks empty. If a customer opens the site on the twentieth and sees only five shops, they leave. Eight looks like a market.
+[13:36] Others: From the engineering side it makes no difference. The system doesn't care whether it's five or fifty.
+[13:42] Others: And for me operationally, I already visited all eight, so I'm happy. More than eight, no, I can't manage the photography and the onboarding.
+[13:51] Me: Okay. So decision: eight pilot sellers for the soft launch, and we are not adding more until after the twentieth. If somebody else shows up, we put them on a waiting list.
+[14:03] Others: Agreed. And I'll say "waiting list" and not "no", it sounds better.
+[14:09] Me: Right. Now, commission. We've been going back and forth between five, seven, ten percent. Kondwani's numbers showed us what the payment fee eats. Bupe, how does it look from the seller messaging side?
+[14:24] Others: So the sellers all compare us to two things. One is Facebook Marketplace and WhatsApp groups, which is free for them. The other is the two or three craft shops, the physical ones, that take thirty percent or even forty. So if we say ten percent, they think, hmm, that's a lot compared to free, but very small compared to the shop. If we say five, they love it but we lose money.
+[14:52] Others: And at five percent we'd be underwater after PayLink, basically two percent for us. That's not a business, that's a hobby.
+[15:00] Others: I was going to suggest seven for everyone, flat, and then a promotional thing, the first three months we hold it at seven, after that it goes to ten. It's easy to explain, and the sellers know there's a price rise coming so they aren't shocked.
+[15:17] Others: I like that. It's honest. The "launch rate" language works well in marketing also, people understand launch rates.
+[15:26] Others: Could we also have a, um, a lower rate for really small sellers? Like if they sell under K500 a month, they pay less?
+[15:35] Others: That's complicated to explain and complicated to build. Chanda would have to calculate monthly tiers, and then the sellers argue about when the month starts. Let's not.
+[15:45] Others: Yeah, I'd skip it for now. I just thought of it, it's not a strong idea. Forget I said it.
+[15:52] Me: Okay, that tier idea is parked, we can look at it after we have real data. So let me say it back. Commission is seven percent flat for the first three months from launch, rising to ten percent after that, charged to the seller on the item price, not the delivery. Objections?
+[16:11] Others: None. Seven percent, three months, then ten. I'll put it in the model.
+[16:17] Others: No objection. Does the commission include the PayLink fee, or is that on top?
+[16:23] Others: Included. Seven is all in, the seller pays seven, and we pay PayLink out of that. Otherwise the sellers will see five different numbers and get confused. That's what the K7 margin I mentioned earlier was.
+[16:37] Me: Right, all in. Good. Now, somebody has to tell the sellers. They've been waiting for this number for weeks. I'll write to all eight, a short message in WhatsApp plus an email for the ones who use it, with the seven percent, the ten percent after three months, the payout schedule, everything. I'll do that by this Friday, the fifth.
+[17:04] Others: Please make it Friday and not Monday. They're getting restless, a couple of them asked me twice already.
+[17:11] Me: Friday the fifth, that's mine. Yes.
+[17:16] Others: Natasha, the message should probably have the agreement attached, no? Otherwise they'll say yes on WhatsApp and then argue about terms later.
+[17:25] Me: That's a good point. We have the seller agreement draft, about three pages, but it's missing the payout section, because we hadn't decided anything. Mwila, you'll be printing and walking these to people and getting signatures, right?
+[17:40] Others: Yes, I'd do it in person. For some of them the paper is important. They don't trust a PDF. I'll take it around, I was going to do that when I do the photo visits anyway.
+[17:51] Me: Okay. Then let me finish the agreement, add the payout section, the commission, the seven then ten, and the sellers' responsibilities on stock, and get it to you by Wednesday the third. That way you have two days to print and review before you go out.
+[18:09] Others: Wednesday the third, good. I'll mark it. And please keep the language simple. Some of these people read English as their second language. If you can, use short sentences.
+[18:19] Me: Short sentences. Noted. Honestly I might even make a one-page plain language summary to go on top.
+[18:27] Others: Can I add something? When we say "a seller agreement", legal might want to check it. Do we have a lawyer who's looked at this, or is it, like, a template we found?
+[18:38] Others: It's a template from an advisor that we adapted. I haven't had a lawyer on it. My honest feeling is, for an eight-seller pilot, a template is okay. We get a lawyer for the real version in January when it's public.
+[18:53] Others: I'm okay with that for the pilot, as long as we say in the agreement that terms can change with thirty days' notice.
+[19:01] Me: I'll add that. Thirty days' notice. Okay, Mwila, back to the photos. What do you need from the sellers and how long does it take?
+[19:12] Others: So what I need is, for each seller, ten to fifteen products, with a clear photo, a name, a price, how many in stock, and size or weight if it matters. Right now they send me photos on WhatsApp that are, to be honest, terrible. Dark, blurry, the background is somebody's bed.
+[19:34] Others: Ha. Yes, I've seen the bed.
+[19:37] Others: So what I'd like to do is take a light box, a small folding one, and visit them one at a time and photograph the products myself. Maybe a day for each, or half a day. Two sellers in the same area on the same day. Eight sellers, so we're talking about the week of the eighth.
+[19:58] Me: And can you get all of that finished, photos, prices, stock, in a spreadsheet that Chanda can import, by Tuesday the ninth? That's the day before Chanda has the payments done, so he can load real products into the staging site and test with something that looks real.
+[20:17] Others: Tuesday the ninth. Mm. It's tight but yes. I'll do it by the ninth. I'll start the Monday, the eighth.
+[20:26] Me: Thank you. Mwila owns the product photos and catalogue sheet, due the ninth.
+[20:33] Others: Chanda, what format do you want it in? A spreadsheet is fine or does it have to be CSV?
+[20:39] Others: Spreadsheet is fine, I'll convert. But please keep the column names the same as the template I sent you on, um, Thursday. If it's different I have to re-map everything and that's where mistakes happen.
+[20:52] Others: Same columns. Got it.
+[20:56] Others: Hey, quick thing, I'm not saying we do this, but should we also let the buyers pay cash on delivery? Because honestly a lot of Zambians still prefer to see the item first. If we only do mobile money, are we losing customers?
+[21:12] Others: That's a really common idea, I've heard it. The problem is with cash on delivery the courier is carrying cash, they have to remit it, someone has to reconcile it, and sellers get paid late and argue. It's also the thing that kills small marketplaces, a lot of the orders get refused at the door.
+[21:32] Others: From finance, no. I would not touch cash on delivery. All of our fraud and reconciliation controls rely on the money coming through PayLink. The moment cash is involved we lose visibility.
+[21:44] Others: And technically it's a whole other flow, with the refused orders and the courier handing back stock.
+[21:51] Me: I hear the concern about customers, Bupe, and I think it's worth being honest about. But the answer from the room is no, so cash on delivery is out of scope for the soft launch. We can look again in the new year if the data says people are bouncing at the payment step.
+[22:08] Others: Fine. I just wanted to ask the question out loud. We'll watch the drop-off numbers at checkout.
+[22:15] Others: Yes, and Chanda will need to put an event on that step so we can actually see it.
+[22:21] Others: I already have analytics on each step of the checkout, so we'll see it.
+[22:28] Me: Good. Let me also ask about payouts to the sellers, because that's a decision I want us to make today and it affects the agreement I'm writing. When does a seller get their money? Immediately when the buyer pays? When it's shipped? When delivered?
+[22:46] Others: This is the one where I get nervous. If we pay out immediately and the buyer never receives the item, we've lost money, and we're asking sellers to refund from their pocket. If we hold the money until the buyer confirms receipt, it's safe for buyers, but sellers wait.
+[23:06] Others: Which is basically escrow. The sandbox supports holding funds in a pending state, we hold them in our PayLink account and release on a trigger. I think I called it, um, the ask crow flow in my notes but it's escrow.
+[23:21] Others: What's a reasonable wait? Because for these sellers, the money is for their groceries. If they wait a week they'll go back to WhatsApp groups.
+[23:31] Others: How about this. Money is released to the seller forty-eight hours after the courier marks the order as delivered, unless the buyer raises a problem in that window. If they confirm sooner, it's released sooner. Forty-eight hours is fast enough that sellers don't feel punished and long enough that a buyer can say something is broken.
+[23:56] Others: Forty-eight hours after delivery. I like it. And with Kondwani's daily batching, they get one payment per day for everything that cleared. Clean.
+[24:06] Me: Anyone against? Okay. Decision: seller payouts are held in escrow and released forty-eight hours after confirmed delivery, or sooner if the buyer confirms, batched once a day. Chanda, that's in your payout work, so it's part of the Wednesday the tenth date.
+[24:26] Others: Yes, it was what I was assuming. Okay, good, I just wanted it settled before I start building the states.
+[24:40] Me: Okay, we're about twenty-five minutes in and we've covered a lot. Let me do a very quick checkpoint and then move to delivery. So far, PayLink is the only provider, eight pilot sellers, seven percent for three months then ten, escrow with forty-eight hours after delivery. Anything wrong in that list?
+[25:00] Others: That's right. Oh, and one note, the commission applies to item price only, not delivery.
+[25:07] Me: Yes, item price only. Okay, delivery. Mwila, you were going to be our voice here as well, since you've been talking to couriers.
+[25:16] Others: Yes. So I spoke to three. There's a motorbike courier company that mostly does restaurant food, they're cheap, they're quick, but they don't like carrying anything that can break. There's a van-based one that does parcels all over the city, more expensive, they have tracking, and there's a guy I know who does boda boda, motorbike taxi deliveries, informal, very cheap, zero paperwork.
+[25:47] Others: Zero paperwork is a red flag for me. Who do I pay? What do I put in the books?
+[25:53] Others: Exactly, that's why I'm not recommending him. For the pilot I would say the van company, call them, um, Zed Parcel, I don't want to say their full name because I'm not sure of it. They have an API, actually. We could create a delivery request from our system and get status updates back.
+[26:15] Others: An API? That would be a huge help for the delivery confirmation trigger. Because escrow needs a signal that says delivered. If the courier has an API with a delivered status, we can automate the release. If not, someone has to tick a box by hand.
+[26:31] Others: They say they have it. I haven't seen the documentation. I only saw a PDF brochure.
+[26:38] Me: Right, so the next step is a proper conversation with the courier. Prices, the API, the coverage area, what happens when something is damaged, how they handle failed deliveries. Mwila, could you own that call? You already know the people.
+[26:55] Others: Yes, sure. I'll call them this week and ask for the rate card and the API documentation, and I'll ask about damage liability.
+[27:03] Me: Great. Mwila, vendor call with the courier, this week. Thank you.
+[27:09] Others: And I can send the rate card to Kondwani so it goes in the model.
+[27:14] Others: Please do. The courier subsidy is one of the biggest numbers I don't have. Right now I've put in a guess of K25 per order.
+[27:22] Others: K25 is probably low for the van service. I'd guess more like K35 or K40 in the city center and more further out.
+[27:31] Others: Then that's exactly what I need to know. A K15 error per order is bigger than the whole margin we talked about earlier.
+[27:39] Others: Now we're back to the question, who pays the delivery? The buyer, or us, or shared?
+[27:46] Me: I'd say the buyer pays delivery, shown at checkout, based on the zone. For the pilot, we don't subsidise it. Kondwani, if you have the courier's rates, can we set three zones with flat fees?
+[27:59] Others: Three zones, yes. Central, inner suburbs, outer suburbs. I would make the buyer pay the courier price with no markup for now.
+[28:09] Others: From my side, the checkout can handle zones, it's a lookup table. Mwila gives me the zones and prices, I'll type them in.
+[28:17] Me: Okay, the buyer pays delivery at the courier's rate by zone, no subsidy for the pilot. Written down. Now, coverage. We were assuming Lusaka only. Is anyone seeing pressure to go beyond?
+[28:31] Others: There's a request. Two of the sellers have family in Kitwe and Ndola, and a few people on the waiting list live in Livingstone. I'm getting messages saying, "when do you deliver to Livingstone?"
+[28:44] Others: It's tempting, but outside Lusaka we're talking about bus parcels, intercity, that's a whole new world with delays, damaged goods, and escrow timing doesn't fit. Forty-eight hours after delivery could mean a week.
+[28:59] Others: I agree. If we mess up the first impression, we won't get a second chance. We should be good in one city first.
+[29:07] Me: Decision: for the soft launch and the first couple of months, delivery is Lusaka only. We'll take names for other cities on a list and tell people we're coming. Bupe, that's a good thing for the landing page, a "notify me when you deliver to my town" box.
+[29:27] Others: Oh, I like that. It doubles as a lead list. Chanda, can that be a small form?
+[29:34] Others: It's one form and one table, tiny. I wouldn't put it on the list for the twentieth though. If there's time after payments, fine, if not, it waits.
+[29:52] Me: Okay, let's go on to returns, Bupe's item. What do we do when a customer says they don't want the item?
+[30:00] Others: Right. So here's the situation. For handmade items, people really do change their minds, or the colour is different in real life, or the size is wrong. Mostly in this market the shops just say "no returns, no exchange". But we're online, and trust is the whole thing. If people can't return, they won't buy from a website they've never heard of.
+[30:27] Others: What do the big ones do? In South Africa, the standard is fourteen days, no questions. We can't afford that with handmade stuff.
+[30:36] Others: And the sellers would revolt. Imagine you've made a basket by hand, and it comes back with a stain on it.
+[30:44] Others: So my proposal is seven days to return, if unused and in the original packaging, and the buyer pays the return delivery unless the item was damaged or wrong. And, hmm, custom orders, anything made to order, are final sale.
+[31:03] Others: Seven days is too long for me. For the sellers, three days would be safer. Three days, because remember the escrow is forty-eight hours, and if the return window is longer than the escrow, the seller has been paid and then we're chasing money back.
+[31:22] Others: That's a really good point. The windows are connected. If the return window is seven days but the money is released after two, we'd have to claw it back from the seller's next payouts.
+[31:34] Others: Which we can do technically, deduct from future payouts, but it's ugly when it's a new seller with only one order. Then we eat the loss.
+[31:44] Others: Okay, but three days isn't enough for anything shipped to a different part of town. People need time to open the parcel and tell someone.
+[31:53] Others: So what if the return window is three days from delivery, but the buyer has to flag a problem within forty-eight hours, same as the escrow trigger, and then there's a one-day grace for them to physically send it back?
+[32:07] Others: That's the same as three days with extra words.
+[32:11] Others: Ha. Maybe. Look, I don't want to hold up the meeting. I feel like there are two separate things mixed up, the buyer's right to complain, and the right to return a perfectly good item because they changed their mind.
+[32:25] Me: That's a useful distinction. Damaged or wrong item, buyer complains within the escrow window, we resolve it. Changed-mind returns, that's a policy question we haven't answered. Do we do three days or seven days, or no change-of-mind returns at all for the pilot? I don't think we can settle that in the next five minutes with the information we have.
+[32:50] Others: Agreed. We need to know what the sellers can stomach, and we haven't asked them. Mwila, you'll be seeing all eight, you could ask.
+[32:59] Others: I'll be sitting with all of them anyway, so it will come up, but the sellers will answer differently depending on the day, so don't treat that as research.
+[33:08] Me: Let's leave it as open for now. I'll put it on the list of things we need to close before the launch. We have the damaged and wrong item path, that part's fine. The change-of-mind window is unresolved: three days, seven days, or none.
+[33:24] Others: And, you know, I'll just say it, someone should probably translate the whole site into Bemba and Nyanja at some point. Half my customers read Bemba better than English. Someone should look at that.
+[33:37] Others: Ha, that's a great idea, but it's a project for next year, not now. Oh, how about the weather, this is the hardest downpour I've heard all morning. Can you hear it? It's like a drum on the roof.
+[33:50] Others: I can hear it! I can hear it on your end! My power also just flickered. I hope ZESCO doesn't kill us before the end of the call.
+[33:58] Others: Please don't say that. I did not charge my laptop, I assumed it would be fine.
+[34:04] Me: Okay, if anyone's laptop dies, just dial in on your phone. Where were we. Yes, the translation thing, that's not for this launch. Let me keep going. Chanda, you mentioned the staging server earlier, in the chat. Where is that?
+[34:20] Others: Oh yes. The staging server migration is done. I finished it on Thursday night. It's on the new hosting plan, the checkout works, the sandbox keys are in, and I tested logging in as a seller and adding a product. So that's off the list. I just wanted to say it's finished so nobody wonders.
+[34:42] Others: Great. Do the sellers get accounts on staging so they can see their shops before the launch?
+[34:48] Others: I'd rather not give them staging. It breaks all the time, and it deletes data when I redeploy. Maybe a demo video, or when Mwila's with them, she can show them on her phone.
+[35:00] Others: A short demo video might be nicer than a login, but let's not plan that now.
+[35:07] Me: Okay, leave that. Right. I want to go back to the courier call for a second, because earlier I gave it to Mwila, but I'm now looking at her list: eight seller visits, the light box, the photos, the spreadsheet by the ninth. Mwila, is that too much?
+[35:25] Others: Honestly, yes. I said yes in the moment, but looking at it, the week of the eighth is going to be completely full. The courier call needs to happen before that, this week, and I have the seller visits to schedule this week, and the agreement printing. I can do it, but something will slip.
+[35:46] Others: Bupe, you worked with the van people during the last campaign, the pop-up. Don't you know the person there?
+[35:53] Others: I do. Her name is, uh, Memory, she runs the business accounts. We did the pop-up delivery for the Easter market together. She'd actually take my call faster than a stranger's.
+[36:04] Me: Then let's swap. Bupe, would you take the courier vendor call instead? Rate card, the API documentation, the coverage zones, damage liability, and the failed delivery process. And send the rate card to Kondwani and the API information to Chanda. Can you do it before Thursday the fourth, so Chanda sees the API docs before he finishes the payout work?
+[36:30] Others: Thursday the fourth, yes. I'll call Memory tomorrow. I'll own it, and I'll send everything to both of them by Thursday.
+[36:38] Others: Thank you, Bupe. That frees up my week a lot. Sorry, I know I took it and then dropped it.
+[36:45] Me: No, no, it's good that you said. Let's keep the plan realistic. So the courier call now sits with Bupe, due Thursday the fourth.
+[36:58] Me: Okay, let's go to marketing and launch week. Bupe, you have the floor. I know you've been thinking about this a lot.
+[37:06] Others: Yes. So, um, my main message is that the soft launch is not about reach, it's about proof. We have eight sellers, a few hundred people on the waiting list, and what I want is for each seller to bring their own circle. Every seller has a WhatsApp status, a Facebook page, some of them have real followings. Kelvin the painter has, I think, three thousand followers on Instagram.
+[37:36] Others: Three thousand is a lot for Lusaka.
+[37:39] Others: It is. So the idea is that the sellers are the marketing. We give each of them a little kit, a shareable image with their shop link, a short message they can paste, and a QR code for the stall if they have one.
+[37:56] Others: And the shop links, do they look nice? Like kaloba dot something slash their name?
+[38:02] Others: Yes, every shop gets a short link with their name. That's already in, I tested it with the beaded jewellery shop.
+[38:10] Others: Who is the beaded jewellery seller? Sorry, Mwila's list, I'm blanking.
+[38:15] Others: Ruth. Ruth and the beads. She's the one who messaged the launch group fourteen times last week.
+[38:22] Others: Ha, we love Ruth.
+[38:25] Me: Bupe, what's the calendar look like? What goes out when?
+[38:31] Others: So the plan is a countdown. From Monday the fifteenth, five days to launch, a post a day. Monday, meet the sellers, Tuesday, how payment works with mobile money, because people are nervous about paying online, Wednesday a behind-the-scenes of the photography, Thursday a delivery explainer, Friday a waiting list early access link, and then Saturday the twentieth is the day.
+[39:03] Others: I'd say mention the payment piece more than once. In my experience people don't trust paying a website they don't know. If they see MTN and Airtel logos and a simple explanation, it helps a lot.
+[39:17] Others: Yes. I'm thinking a very short video of someone paying with the phone prompt, thirty seconds, so people see that it's the normal thing they already do.
+[39:27] Me: I really like that. Can you put the whole thing in one document, the countdown, who posts what, the seller kit, and the message for the waiting list? A content calendar. I'd like to see it before the board meeting, and Mwila and the sellers should see it so they're aligned.
+[39:46] Others: Yes, I can do that. When do you need it? Monday?
+[39:51] Others: Monday the eighth is realistic. I'll send it to the group on Monday the eighth.
+[39:57] Me: Monday the eighth, great. That's Bupe's.
+[40:01] Others: Another thought. What about paid ads, like Facebook ads, boosted posts? Should we spend something?
+[40:09] Others: What budget are we talking about?
+[40:12] Others: I'd say two thousand kwacha, maybe three thousand, just for the launch week, to reach people in Lusaka who like crafts or gifts. It's, you know, small.
+[40:25] Others: From finance, I'm fine with that as long as it's capped and it's in the model. Two thousand kwacha, no more, until we see what it returns.
+[40:35] Others: Yes, two thousand is okay for me. Boosted posts only, nothing complicated.
+[40:41] Me: Alright. Up to two thousand kwacha on boosted posts for launch week. I'm not going to make that a formal decision, it's just a budget line we all nodded to.
+[40:56] Others: That's fine by me.
+[41:00] Others: Another idea, and tell me if this is silly. What if we get a celebrity? Like a local musician to post about us, or an influencer with a hundred thousand followers.
+[41:11] Others: A hundred thousand followers for Zambia is like, a very big deal. They'd charge a lot.
+[41:17] Others: And it would send a flood to a site that has eight sellers and a few hundred pieces of stock. Imagine you've got one basket from each weaver and a thousand people want it. It's a bad first impression.
+[41:30] Others: That's true, I think a big influencer is wrong for the soft launch. Maybe for January when we have more stock.
+[41:38] Others: Agreed. We can revisit it in the new year, it's not a launch week thing.
+[41:44] Me: Okay, so the big influencer is shelved for now. Keep it simple.
+[41:50] Others: Ok. Wait, can I pull that thread further, because it brings up a good point. If, hypothetically, the launch goes better than we expect and we get, I don't know, five hundred orders in the first week, we'd need a second person on customer support, right? Just WhatsApp messages, one person can't do that.
+[42:12] Others: If that happened, yes, that'd be a nice problem. We'd have to hire someone fast. But I'd say we plan for the likely case. With eight sellers, I'd be amazed if we do fifty orders in week one.
+[42:26] Others: Yes, fifty is already a good week. Let's not hire for five hundred.
+[42:32] Others: Fair. I just wanted to say it. If it ever happens, it happens.
+[42:38] Me: Okay, noted, and if we ever get there, we'll have that conversation, but there's nothing to do about it today.
+[42:46] Others: Who handles support on the day? Is it you, Natasha?
+[42:50] Me: In the beginning it's me and Mwila, split by shifts, we'll sort it out informally on the day.
+[43:01] Others: Okay. And is there a point before the twentieth where we say, stop, we are not ready? Or do we just push on?
+[43:09] Me: That's exactly what I want to build in.
+[43:32] Me: I want one short meeting on Monday the fifteenth, with all of us, where each person says green or red on their piece. Payments, sellers and photos, delivery, marketing, money. If everything is green, we launch on the twentieth. If something is red, we decide there whether to slip the date. So I'll set that up, and I'll send the invite today, so that people can block the time.
+[44:03] Others: Good. A hard checkpoint is better than everyone hoping.
+[44:08] Others: Five days before is also late enough that we know things, and early enough that we can still move the date by a week.
+[44:16] Others: Yes. Monday the fifteenth. Put it in my calendar please, because I will forget.
+[44:23] Me: Invite today. The go-no-go on Monday the fifteenth, mine. Okay.
+[44:31] Others: Can I raise a worry? Not a task, just a worry. The twentieth is the Saturday before Christmas week. Half the city travels to the village or to Livingstone. Are customers even going to be around?
+[44:47] Others: That is a real point. But it's also gift season. People want gifts, handmade gifts, for relatives, and a lot of them are buying before they travel. If they can send a gift by courier within Lusaka for the family still in town, that's a plus.
+[45:05] Others: I think the date works for the gifting angle. We could push to January, but then we lose the whole gift window and sellers are already waiting.
+[45:15] Others: The sellers would be upset. They're expecting December money, a lot of them.
+[45:20] Me: So we hold the twentieth as the target, and the fifteenth is where we test it. Okay.
+[45:27] Others: Back to marketing for a second, one thing I forgot. Chanda, I need a way to see where each customer came from, which seller's link, so I know whether the seller marketing works. Can the system tag the source?
+[45:41] Others: Yes, that's already in. The shop links carry a source tag and it's saved on the order record, so you'll see it in the export.
+[45:50] Others: Perfect, thanks. I don't need anything fancy, just a column.
+[45:55] Others: Chanda, you are going to be doing so many things. Payments, load tests, staging, the shop links. Are you okay on time?
+[46:03] Others: It's a lot, but the order is clear, payouts first, then the load test, then the small things. The small things I can do in an evening. What would hurt is if the requirements change in the middle of the week.
+[46:17] Me: Understood. I'll try not to change anything after this call, and if something does change I'll say it to you directly. And to be clear, you've got payments by Wednesday the tenth, load testing when the sandbox limits are raised, I'll chase that. Anything else big I've forgotten?
+[46:35] Others: The seller dashboard. Right now the sellers can see their orders but not their payout history. Do we need that for the twentieth?
+[46:44] Others: I think the sellers will want it. They'll text me, where is my money? A simple list of payouts, date and amount, would cut a lot of messages.
+[46:55] Others: A list is easy because the payout records already hold it. It comes for free with the payout work.
+[47:04] Others: That's it. Thanks. I like that it's tied to the payout work.
+[47:10] Me: Good. Let's go to finance, because I'm watching the time. Kondwani, the board meeting is on the twelfth. What do you need from the rest of us, and what does the board expect?
+[47:22] Others: Okay. So the board meeting, as I understand it, is Friday the twelfth at ten. It's the investors plus the two advisors. They don't want a long deck. In the last meeting, they said very clearly, give us one page. Are we ready, what does it cost, what could go wrong.
+[47:45] Others: And what is the budget we've actually spent so far? Because last time there was a question about the hosting and the photography equipment.
+[47:54] Others: Right, so I'll have the spend to date, by category. Hosting, tools, the light box and camera gear, the sample stock, marketing so far. We are under the budget we set in October by about eleven percent, which is a nice thing to be able to say.
+[48:12] Others: Only because the lawyer was postponed.
+[48:15] Others: Yes, only because of that, I'll flag it in the footnote so they don't think we're magically efficient.
+[48:22] Me: So the one-pager is on me. Readiness, a traffic-light for each workstream, the unit economics from Kondwani's new model, the budget to date, and the top risks. I'll have it written and sent to the board before the board meeting on the twelfth. I'll circulate it to you all first so you can correct me, probably the Wednesday.
+[48:48] Others: And I'd like to see the risks section before it goes. If you write that payments are fragile, I would like to say it in my own words.
+[48:57] Me: Of course. You'll see it first. Okay.
+[49:02] Others: Can I ask something about the production credentials? Because I realised I said I have the merchant agreement and I haven't actually signed it, and I think there's a clause I want to look at. A minimum monthly volume, or a fee if we don't transact enough.
+[49:21] Others: Oh, that's the sort of thing I'd want to know about. Is there a minimum?
+[49:26] Others: I'm not sure. It's on page six, I skimmed it. I'll read it carefully tonight. If there's a minimum, we have to negotiate, because the pilot will not have the volume.
+[49:38] Me: Kondwani, can you own the whole credentials pack, then? Read the agreement, sign it, get the bank letter, and send everything to me so that I can submit to PayLink and chase the live keys.
+[49:52] Others: Yes, sure. I'll take the pack. The bank letter should come tomorrow and then it's mostly the agreement.
+[50:00] Me: Great, thank you. That's the one that unlocks everything, so I'll keep nagging.
+[50:07] Others: I can handle nagging.
+[50:10] Others: There's another thing for finance, which is tax. I'm not an accountant, I'm the finance person, but I've been reading about it. Our sellers are mostly informal. They don't have a tax number, right? When the money goes through our platform, the revenue authority can see every payment. At some point, the tax authorities might say, you're the platform, you're responsible for collecting turnover tax from the sellers.
+[50:46] Others: Hmm. That's a big one. Do we withhold something from payouts? Do we report to ZRA? Or is it only on our commission?
+[50:55] Others: And VAT on our commission, at what threshold do we have to register? I think we're under the threshold but I'm not sure how the platform income is counted.
+[51:05] Others: So who knows the answer? Do we have an accountant who could tell us?
+[51:10] Others: We have the part-time one, who does our annual returns, but she does not specialise in platforms. I'd have to ask her and maybe someone else as well. I honestly don't know if the answer is simple.
+[51:25] Me: Let's be honest about it. We don't know how the tax treatment works for the sellers' sales or for our commission, and we cannot answer it today. I'll list it as an open question in the board page, as a risk. And for the pilot, we don't withhold anything, we don't collect tax from sellers, and we say that in the agreement. But the long-term answer, I can't give you.
+[51:52] Others: Fine. As long as we don't pretend it's resolved.
+[51:57] Others: Exactly. It's an open item for now. I'd rather the board hears it from us.
+[52:04] Others: Okay.
+[52:06] Others: Natasha, I need to flag a change. I've been looking at my diary for next week and I have a problem with the ninth. My cousin's wedding is in Kitwe, and the family is going on Monday the eighth, I'm supposed to be travelling Monday and back late on Tuesday. I really can't skip it. The photo visits start the eighth, which is exactly when I'm away.
+[52:34] Others: Oh, Mwila. That's quite a clash.
+[52:37] Others: Yes. So I can do Wednesday and Thursday for the visits, and maybe Friday morning, but I can't finish everything by the ninth. If I split it, four sellers on Wednesday, four on Thursday, I can have the catalogue sheet ready by Thursday the eleventh.
+[52:56] Others: What does that do to my side? If I'm getting the sheet on the eleventh, I have one day before the board meeting and nine days to launch. Chanda, can you load products in a day?
+[53:07] Others: The import is a script, if the sheet has the right columns it takes minutes. The problem is if the photos aren't properly sized and I have to resize. I'd rather get them in a folder with the same file names as in the sheet.
+[53:21] Others: I'll name them with the seller and product, like ruth underscore beads underscore one. And I can resize before I send, I know how to do it on the phone.
+[53:32] Others: Okay. Thursday the eleventh works for me, because the payout work is done on the tenth, so the eleventh is just the import and checks.
+[53:41] Me: Alright. Then let's move Mwila's date. The photos and the catalogue sheet are now due Thursday the eleventh, not Tuesday the ninth. That also means nothing on the board one-pager will depend on the finished catalogue, I'll show the photo progress instead. Everybody okay with the eleventh?
+[54:04] Others: Fine with the eleventh, and I'll confirm in the group when it's done.
+[54:09] Others: Thursday the eleventh, yes, I'll get it done. Thank you for understanding, I really tried to find a way around the wedding.
+[54:17] Others: Congratulate your cousin from us.
+[54:20] Others: I will, thank you. They'll have rain on the wedding, which is supposed to be good luck.
+[54:27] Others: That's the saying. Wet wedding, happy marriage. Or the opposite, I can never remember which.
+[54:33] Others: Mine was dry and it's still going well, so I'm not worried.
+[54:38] Me: Okay, let me use the last few minutes to go through where we landed, because I want everybody to leave with the same list. I'll go person by person, and tell me if I get any of it wrong.
+[54:50] Me: Chanda, you have the payment callbacks and payouts, including the escrow release and a basic payout list for sellers, finished and tested by Wednesday the tenth. And the load test with two hundred simultaneous checkouts, once I get the sandbox limit raised, with no fixed date, but before the launch.
+[55:11] Others: Correct. And the load test results I will share with everyone as soon as it's run.
+[55:17] Me: Kondwani, you have the updated financial model with the correct PayLink fees and the daily batching scenario by Tuesday the ninth, and you own the credentials pack for PayLink, with the signed agreement and the bank letter.
+[55:34] Others: Yes. And I'll check the minimum clause tonight. If it's a problem I'll message you straight away, Natasha, so it doesn't wait until the call next week.
+[55:44] Me: Please. Bupe, you have the courier call to Memory by Thursday the fourth, with the rate card to Kondwani and the API documentation to Chanda, and the content calendar to everyone by Monday the eighth.
+[56:00] Others: Yes. Thursday the fourth for the courier, Monday the eighth for the calendar. I might send the calendar on Sunday night, if I get it done.
+[56:09] Me: Sunday night is even better. Mwila, you have the photos and the catalogue sheet for all eight sellers by Thursday the eleventh, and you'll take the printed agreements to the sellers on the same visits.
+[56:23] Others: Yes. The agreements will be with me by Wednesday, so I can print on Thursday morning, the fourth, and start with the sellers who are near me. The others I'll bring on the visit.
+[56:36] Others: Wait, do you want the signed agreements back before launch? Because if someone doesn't sign, do they go live anyway?
+[56:44] Me: Good question. My view is that nobody goes live on the twentieth without a signed agreement, but I'd like that to be the rule we say to the sellers, not a decision I make alone in this call. Let's make sure, in the go-no-go on the fifteenth, that we check that all eight are signed.
+[57:05] Others: Fine. That makes it a real check.
+[57:09] Me: And for me, I've got the seller agreement with the payout section and the plain-language page to Mwila by Wednesday the third. The commission message to all eight sellers by Friday the fifth. The PayLink sandbox limit and the production credentials, which I'll chase when Kondwani's pack arrives. The go-no-go invite for Monday the fifteenth, today. And the board one-pager, before the board meeting on the twelfth.
+[57:40] Others: That's five for you. That's the most of anyone.
+[57:44] Me: I'm the product lead, it's the job. Have I missed anything? Anybody have something I haven't written down?
+[57:52] Others: I think you got all of mine. I said I'd do the small form for the other cities, but that's not on the list for the twentieth, right?
+[58:00] Me: Right, if there's time, nice, if not, no one's chasing it. Not on the list.
+[58:06] Others: Okay. And the translation? Bemba and Nyanja?
+[58:11] Me: Not this year. Not on the list.
+[58:15] Others: Right. Can I mention one more tiny thing? On the return policy, until we decide, what do we tell sellers in the agreement?
+[58:24] Me: Good point. For the pilot agreement, I'll write only the damaged and wrong item rule, and I'll say change-of-mind returns will be decided before launch. It stays open for now, and it's the first thing we should close next time we meet.
+[58:42] Others: Okay. And the tax stays open too, so that's two open ones.
+[58:47] Me: Two open questions. Return window for change-of-mind, and the tax treatment of sellers and our commission. Everything else in this call has an answer. Let me do the decisions very quickly, so we all hear them once more. PayLink only, with MTN and Airtel. Eight pilot sellers. Seven percent for three months, then ten. Escrow released forty-eight hours after delivery. And Lusaka only.
+[59:15] Others: And the twentieth remains the target, with the fifteenth as the test.
+[59:20] Me: Exactly. The twentieth is the target, the fifteenth tells us whether we hit it. Thank you all, really, this was a very productive hour in spite of the rain and the dropped connections.
+[59:30] Others: Thanks, everyone. Stay dry, and please charge your laptops before Monday. Bye.

@@ -1,0 +1,23 @@
+{
+ "flagged": [
+  [
+   "Key Decisions",
+   "not supported by the transcript near that timestamp"
+  ],
+  [
+   "Key Decisions",
+   "timestamp not in transcript"
+  ],
+  [
+   "My Action Items",
+   "quote not found in transcript"
+  ]
+ ],
+ "fixes": [
+  "Chanda: \"Webhook work\" due date \"Monday the 22nd\" removed (not said in the transcript)",
+  "\"Webhook work\" owner \"Precious\" changed to Unclear (name not in the transcript)"
+ ],
+ "not_found": [
+  "25,000"
+ ]
+}
