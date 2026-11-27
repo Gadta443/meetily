@@ -1,8 +1,10 @@
 'use client';
 
-import React, { useEffect } from 'react';
+import React, { useCallback, useEffect, useRef } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { useRecordingStop } from '@/hooks/useRecordingStop';
+import { useAutoRecord } from '@/hooks/useAutoRecord';
+import { generateDefaultSummary } from '@/lib/autoSummary';
 
 /**
  * RecordingPostProcessingProvider
@@ -23,9 +25,21 @@ export function RecordingPostProcessingProvider({ children }: { children: React.
   const setIsRecording = () => { };
   const setIsRecordingDisabled = () => { };
 
+  // True while a recording stopped by the call auto-recorder is being saved; once the
+  // meeting is saved, generate its summary with the default template.
+  const autoStopRef = useRef(false);
+  const onMeetingSaved = useCallback((meetingId: string) => {
+    if (!autoStopRef.current) return;
+    autoStopRef.current = false;
+    void generateDefaultSummary(meetingId);
+  }, []);
+
   const {
     handleRecordingStop,
-  } = useRecordingStop(setIsRecording, setIsRecordingDisabled);
+  } = useRecordingStop(setIsRecording, setIsRecordingDisabled, onMeetingSaved);
+
+  // Silent call auto-record (Rust meeting detector events); always mounted at app root
+  useAutoRecord(handleRecordingStop, autoStopRef);
 
   useEffect(() => {
     let unlistenFn: (() => void) | undefined;

@@ -39,8 +39,13 @@ interface UseRecordingStopReturn {
  */
 export function useRecordingStop(
   setIsRecording: (value: boolean) => void,
-  setIsRecordingDisabled: (value: boolean) => void
+  setIsRecordingDisabled: (value: boolean) => void,
+  onMeetingSaved?: (meetingId: string) => void
 ): UseRecordingStopReturn {
+  // Latest callback without re-creating handleRecordingStop (used by auto-record to trigger a summary)
+  const onMeetingSavedRef = useRef(onMeetingSaved);
+  onMeetingSavedRef.current = onMeetingSaved;
+
   // USE global state instead
   const recordingState = useRecordingState();
   const {
@@ -321,6 +326,12 @@ export function useRecordingStop(
 
           // Mark as completed
           setStatus(RecordingStatus.COMPLETED);
+
+          try {
+            onMeetingSavedRef.current?.(meetingId);
+          } catch (callbackError) {
+            console.error('onMeetingSaved callback failed:', callbackError);
+          }
 
           // Show success toast with navigation option
           toast.success('Recording saved successfully!', {

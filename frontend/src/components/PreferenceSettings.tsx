@@ -22,6 +22,28 @@ export function PreferenceSettings() {
   const [previousNotificationsEnabled, setPreviousNotificationsEnabled] = useState<boolean | null>(null);
   const hasTrackedViewRef = useRef(false);
 
+  // Auto-record calls (Zoom / Teams / Slack / Meet), stored in auto_record.json by the Rust detector
+  const [autoRecordEnabled, setAutoRecordEnabled] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    invoke<{ enabled: boolean }>('get_auto_record_settings')
+      .then((settings) => setAutoRecordEnabled(settings.enabled))
+      .catch((error) => {
+        console.error('Failed to load auto-record settings:', error);
+        setAutoRecordEnabled(false);
+      });
+  }, []);
+
+  const handleAutoRecordChange = async (enabled: boolean) => {
+    setAutoRecordEnabled(enabled);
+    try {
+      await invoke('set_auto_record_enabled', { enabled });
+    } catch (error) {
+      console.error('Failed to save auto-record setting:', error);
+      setAutoRecordEnabled(!enabled);
+    }
+  };
+
   // Lazy load preferences on mount (only loads if not already cached)
   useEffect(() => {
     loadPreferences();
@@ -156,6 +178,23 @@ export function PreferenceSettings() {
             <p className="text-sm text-gray-600">Enable or disable notifications of start and end of meeting</p>
           </div>
           <Switch checked={notificationsEnabledValue} onCheckedChange={setNotificationsEnabled} />
+        </div>
+      </div>
+
+      {/* Auto-record Section */}
+      <div className="bg-white rounded-lg border border-gray-200 p-6 shadow-sm">
+        <div className="flex items-center justify-between">
+          <div>
+            <h3 className="text-lg font-semibold text-gray-900 mb-2">Auto-record calls</h3>
+            <p className="text-sm text-gray-600">
+              Automatically record and summarize Zoom, Teams, Slack huddle and Google Meet calls (macOS)
+            </p>
+          </div>
+          <Switch
+            checked={autoRecordEnabled ?? false}
+            disabled={autoRecordEnabled === null}
+            onCheckedChange={handleAutoRecordChange}
+          />
         </div>
       </div>
 

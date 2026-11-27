@@ -161,6 +161,7 @@ jobs:
           # tauri::generate_context! needs frontendDist to exist; the real build fills it later
           mkdir -p ../out
           cargo test --lib summary::guard
+          cargo test --lib meeting_detector
 
       - name: Build Tauri app (with code signing)
         if: ${{ github.event.inputs.sign-build == 'true' }}
