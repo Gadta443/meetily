@@ -1,5 +1,6 @@
 import { VirtualizedTranscriptView } from '@/components/VirtualizedTranscriptView';
 import { PermissionWarning } from '@/components/PermissionWarning';
+import { ActionList } from '@/components/ActionList';
 import { Button } from '@/components/ui/button';
 import { ButtonGroup } from '@/components/ui/button-group';
 import { Copy, GlobeIcon } from 'lucide-react';
@@ -49,6 +50,10 @@ export function TranscriptPanel({
     })),
     [transcripts]
   );
+
+  // Idle home screen: nothing recording, processing or transcribed yet -> show the master action list
+  const showActionList =
+    !isRecording && !isPaused && !isProcessingStop && !isStopping && segments.length === 0;
 
   return (
     <div ref={transcriptContainerRef} className="w-full border-r border-gray-200 bg-white flex flex-col overflow-y-auto">
@@ -102,19 +107,23 @@ export function TranscriptPanel({
         </div>
       )}
 
-      {/* Transcript content */}
+      {/* Transcript content (or the action list while idle) */}
       <div className="pb-20">
         <div className="flex justify-center">
           <div className="w-2/3 max-w-[750px]">
-            <VirtualizedTranscriptView
-              segments={segments}
-              isRecording={isRecording}
-              isPaused={isPaused}
-              isProcessing={isProcessingStop}
-              isStopping={isStopping}
-              enableStreaming={isRecording}
-              showConfidence={true}
-            />
+            {showActionList ? (
+              <ActionList />
+            ) : (
+              <VirtualizedTranscriptView
+                segments={segments}
+                isRecording={isRecording}
+                isPaused={isPaused}
+                isProcessing={isProcessingStop}
+                isStopping={isStopping}
+                enableStreaming={isRecording}
+                showConfidence={true}
+              />
+            )}
           </div>
         </div>
       </div>
