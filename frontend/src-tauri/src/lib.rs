@@ -36,6 +36,7 @@ pub(crate) use perf_trace;
 // Re-export async logging macros for external use (removed due to macro conflicts)
 
 // Declare audio module
+pub mod actions;
 pub mod analytics;
 pub mod api;
 pub mod audio;
@@ -867,6 +868,11 @@ pub fn run() {
             api::api_get_custom_openai_config,
             api::api_test_custom_openai_connection,
             // Summary commands
+            actions::commands::action_items_list,
+            actions::commands::action_item_set_status,
+            actions::commands::action_item_add,
+            actions::commands::action_item_update,
+            actions::commands::action_item_delete,
             summary::commands::api_process_transcript,
             summary::commands::api_get_summary,
             summary::commands::api_save_meeting_summary,

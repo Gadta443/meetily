@@ -125,6 +125,7 @@ pub async fn api_save_meeting_summary<R: Runtime>(
     match SummaryProcessesRepository::update_meeting_summary(pool, &meeting_id, &summary).await {
         Ok(true) => {
             log_info!("Summary saved successfully for meeting_id: {}", meeting_id);
+            crate::actions::sync_after_notes_change(pool, &_app, &meeting_id).await;
             if let Some(dir) = memory_dir {
                 let learn_id = meeting_id.clone();
                 let learn_summary = summary.clone();
