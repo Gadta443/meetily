@@ -434,7 +434,7 @@ fn is_my_commitment(ctx: &Ctx, quote: &str, j: usize) -> bool {
     })
 }
 
-fn split_sections(text: &str) -> Vec<(Option<String>, Vec<String>)> {
+pub(crate) fn split_sections(text: &str) -> Vec<(Option<String>, Vec<String>)> {
     let mut parts: Vec<(Option<String>, Vec<String>)> = Vec::new();
     let mut cur: Option<String> = None;
     let mut buf: Vec<String> = Vec::new();
