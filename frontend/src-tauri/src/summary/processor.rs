@@ -534,7 +534,7 @@ pub(crate) async fn generate_meeting_summary(
                 model_name,
                 custom_openai_endpoint,
             )
-            .await;
+            .await?;
             let mut final_user_prompt =
                 format!("<transcript_chunks>\n{content_to_summarize}\n</transcript_chunks>\n");
             if !custom_prompt.is_empty() {

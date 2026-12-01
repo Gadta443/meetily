@@ -7,6 +7,21 @@ use tokio_util::sync::CancellationToken;
 use log::{info, warn};
 
 const REQUEST_TIMEOUT_DURATION: Duration = Duration::from_secs(300);
+/// Fork: a local LM Studio on a 16 GB Mac can need several minutes just to read a long transcript
+/// (prefill measured at ~75 tokens/s under memory pressure), so its non-streaming request gets a longer
+/// budget. A hung LM Studio is caught before the request by `ensure_lmstudio_context`, so this does not
+/// lengthen the wait on a dead server.
+const LOCAL_LMSTUDIO_REQUEST_TIMEOUT: Duration = Duration::from_secs(900);
+
+fn request_timeout_for(provider: &LLMProvider, custom_openai_endpoint: Option<&str>) -> Duration {
+    if *provider == LLMProvider::CustomOpenAI
+        && custom_openai_endpoint.and_then(lmstudio_base).is_some()
+    {
+        LOCAL_LMSTUDIO_REQUEST_TIMEOUT
+    } else {
+        REQUEST_TIMEOUT_DURATION
+    }
+}
 
 async fn await_or_cancel<T>(
     operation: impl Future<Output = T>,
@@ -392,6 +407,7 @@ pub(crate) async fn generate_summary(
         })
     };
 
+    let request_timeout = request_timeout_for(provider, custom_openai_endpoint);
     info!("🐞 LLM Request to {}: model={}", provider_name(provider), model_name);
 
     // Send request with timeout and cancellation support
@@ -399,7 +415,7 @@ pub(crate) async fn generate_summary(
         .post(api_url.clone())
         .headers(headers.clone())
         .json(&request_body)
-        .timeout(REQUEST_TIMEOUT_DURATION)
+        .timeout(request_timeout)
         .send();
 
     // Use tokio::select to race between cancellation and request completion
@@ -410,7 +426,7 @@ pub(crate) async fn generate_summary(
                     if e.is_timeout() {
                         format!(
                             "LLM request timed out after {} seconds",
-                            REQUEST_TIMEOUT_DURATION.as_secs()
+                            request_timeout.as_secs()
                         )
                     } else {
                         format!("Failed to send request to LLM: {}", e)
@@ -426,7 +442,7 @@ pub(crate) async fn generate_summary(
             if e.is_timeout() {
                 format!(
                     "LLM request timed out after {} seconds",
-                    REQUEST_TIMEOUT_DURATION.as_secs()
+                    request_timeout.as_secs()
                 )
             } else {
                 format!("Failed to send request to LLM: {}", e)
@@ -461,7 +477,7 @@ pub(crate) async fn generate_summary(
             .post(api_url)
             .headers(headers)
             .json(&retry_body)
-            .timeout(REQUEST_TIMEOUT_DURATION)
+            .timeout(request_timeout)
             .send();
         await_or_cancel(retry_future, cancellation_token)
             .await?
@@ -469,7 +485,7 @@ pub(crate) async fn generate_summary(
                 if e.is_timeout() {
                     format!(
                         "LLM retry request timed out after {} seconds",
-                        REQUEST_TIMEOUT_DURATION.as_secs()
+                        request_timeout.as_secs()
                     )
                 } else {
                     format!("Failed to send retry request to LLM: {}", e)
@@ -1057,55 +1073,88 @@ fn lmstudio_model_state(models: &serde_json::Value, model: &str, min_context: u6
     }
 }
 
+const LMSTUDIO_PROBE_TIMEOUT: Duration = Duration::from_secs(10);
+const LMSTUDIO_PROBE_ATTEMPTS: u32 = 3;
+const LMSTUDIO_PROBE_PAUSE: Duration = Duration::from_secs(5);
+
 /// When the provider is a local LM Studio (CustomOpenAI on localhost:1234), make sure the model is
-/// loaded with a 32k context before the final-report call. Never fails: every problem is logged
-/// as a warning and the summary continues.
+/// loaded with a 32k context before the final-report call.
+///
+/// Fork: fails only when LM Studio does not answer its model list at all (after a few attempts). A
+/// wedged LM Studio otherwise accepts the chat request and the summary sits for the whole request
+/// timeout before failing (seen 2026-12-01). Every other problem is logged and the summary continues.
 pub(crate) async fn ensure_lmstudio_context(
     client: &Client,
     provider: &LLMProvider,
     model_name: &str,
     custom_openai_endpoint: Option<&str>,
-) {
+) -> Result<(), String> {
     if *provider != LLMProvider::CustomOpenAI {
-        return;
+        return Ok(());
     }
     let base = match custom_openai_endpoint.and_then(lmstudio_base) {
         Some(b) => b,
-        None => return,
+        None => return Ok(()),
     };
+    ensure_lmstudio_context_at(
+        client,
+        &base,
+        model_name,
+        LMSTUDIO_PROBE_TIMEOUT,
+        LMSTUDIO_PROBE_ATTEMPTS,
+        LMSTUDIO_PROBE_PAUSE,
+    )
+    .await
+}
 
+async fn ensure_lmstudio_context_at(
+    client: &Client,
+    base: &str,
+    model_name: &str,
+    probe_timeout: Duration,
+    attempts: u32,
+    pause: Duration,
+) -> Result<(), String> {
     let models_url = format!("{}/api/v1/models", base);
-    let listing = match client
-        .get(&models_url)
-        .timeout(Duration::from_secs(10))
-        .send()
-        .await
-    {
-        Ok(resp) if resp.status().is_success() => match resp.json::<serde_json::Value>().await {
-            Ok(v) => v,
-            Err(e) => {
-                warn!("LM Studio model list could not be parsed: {}", e);
-                return;
+    let mut attempt: u32 = 0;
+    let listing = loop {
+        attempt += 1;
+        match client.get(&models_url).timeout(probe_timeout).send().await {
+            Ok(resp) if resp.status().is_success() => match resp.json::<serde_json::Value>().await {
+                Ok(v) => break v,
+                Err(e) => {
+                    warn!("LM Studio model list could not be parsed: {}", e);
+                    return Ok(());
+                }
+            },
+            Ok(resp) => {
+                warn!("LM Studio model list request returned {}", resp.status());
+                return Ok(());
             }
-        },
-        Ok(resp) => {
-            warn!("LM Studio model list request returned {}", resp.status());
-            return;
-        }
-        Err(e) => {
-            warn!("LM Studio model list request failed: {}", e);
-            return;
+            Err(e) => {
+                warn!(
+                    "LM Studio model list request failed (attempt {}/{}): {}",
+                    attempt, attempts, e
+                );
+                if attempt >= attempts {
+                    return Err(format!(
+                        "LM Studio is not responding at {} ({} attempts). Restart LM Studio, then retry the summary.",
+                        base, attempts
+                    ));
+                }
+                tokio::time::sleep(pause).await;
+            }
         }
     };
 
     match lmstudio_model_state(&listing, model_name, LMSTUDIO_MIN_CONTEXT) {
         LmStudioModelState::LoadedBigEnough => {
             info!("LM Studio: {} already loaded with >= {} context", model_name, LMSTUDIO_MIN_CONTEXT);
-            return;
+            return Ok(());
         }
         LmStudioModelState::Unknown => {
             warn!("LM Studio: model '{}' not found in the model list; not loading", model_name);
-            return;
+            return Ok(());
         }
         LmStudioModelState::NeedsLoad => {}
     }
@@ -1126,6 +1175,7 @@ pub(crate) async fn ensure_lmstudio_context(
         Ok(resp) => warn!("LM Studio load request returned {}", resp.status()),
         Err(e) => warn!("LM Studio load request failed: {}", e),
     }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -1184,5 +1234,114 @@ mod lmstudio_tests {
             lmstudio_model_state(&json!({"unexpected": 1}), "x", 32768),
             LmStudioModelState::Unknown
         );
+    }
+
+    #[test]
+    fn local_lmstudio_gets_the_longer_request_timeout() {
+        assert_eq!(
+            request_timeout_for(&LLMProvider::CustomOpenAI, Some("http://localhost:1234/v1")),
+            LOCAL_LMSTUDIO_REQUEST_TIMEOUT
+        );
+        assert_eq!(
+            request_timeout_for(&LLMProvider::CustomOpenAI, Some("https://api.example.com/v1")),
+            REQUEST_TIMEOUT_DURATION
+        );
+        assert_eq!(
+            request_timeout_for(&LLMProvider::CustomOpenAI, None),
+            REQUEST_TIMEOUT_DURATION
+        );
+        assert_eq!(
+            request_timeout_for(&LLMProvider::Ollama, Some("http://localhost:1234/v1")),
+            REQUEST_TIMEOUT_DURATION
+        );
+    }
+
+    #[tokio::test]
+    async fn hung_lmstudio_fails_fast_instead_of_continuing() {
+        // Accepts connections but never answers, like LM Studio on 2026-12-01.
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let mut held = Vec::new();
+            loop {
+                let (stream, _) = listener.accept().await.unwrap();
+                held.push(stream);
+            }
+        });
+
+        let result = tokio::time::timeout(
+            Duration::from_secs(5),
+            ensure_lmstudio_context_at(
+                &Client::new(),
+                &format!("http://{address}"),
+                "qwen/qwen3.5-9b",
+                Duration::from_millis(200),
+                2,
+                Duration::from_millis(10),
+            ),
+        )
+        .await
+        .expect("probe must give up on its own");
+        server.abort();
+
+        let error = result.expect_err("a hung LM Studio must fail the summary");
+        assert!(error.contains("not responding"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn lmstudio_not_running_fails_with_a_clear_message() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        drop(listener); // nothing listens: connection refused
+
+        let error = ensure_lmstudio_context_at(
+            &Client::new(),
+            &format!("http://{address}"),
+            "qwen/qwen3.5-9b",
+            Duration::from_millis(200),
+            2,
+            Duration::from_millis(10),
+        )
+        .await
+        .expect_err("no server must fail the summary");
+        assert!(error.contains("Restart LM Studio"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn healthy_lmstudio_with_model_loaded_passes() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let body = listing(&[32768]).to_string();
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut request = Vec::new();
+            let mut buffer = [0_u8; 1024];
+            while !request.windows(4).any(|w| w == b"\r\n\r\n") {
+                let n = stream.read(&mut buffer).await.unwrap();
+                assert_ne!(n, 0, "connection closed before request ended");
+                request.extend_from_slice(&buffer[..n]);
+            }
+            assert!(request.starts_with(b"GET /api/v1/models "));
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            stream.write_all(response.as_bytes()).await.unwrap();
+            stream.flush().await.unwrap();
+        });
+
+        let result = ensure_lmstudio_context_at(
+            &Client::new(),
+            &format!("http://{address}"),
+            "qwen/qwen3.5-9b",
+            Duration::from_secs(5),
+            2,
+            Duration::from_millis(10),
+        )
+        .await;
+        server.await.unwrap();
+        assert_eq!(result, Ok(()));
     }
 }
