@@ -104,6 +104,13 @@ fn wake_audio_connection_sync(speaker_device_name: &str) -> Result<()> {
     stream.play()?;
     info!("[AUDIO_WAKE] Playing silence for {} ms to wake audio connection...", AUDIO_WAKE_DURATION.as_millis());
     std::thread::sleep(AUDIO_WAKE_DURATION);
+    // Fork: stop before dropping. In cpal 0.15.3 a device found by enumeration (not the default
+    // handle) gets a disconnect listener that holds an Arc to the stream, so drop() never frees it
+    // and the output AudioUnit keeps running: Meetily then holds the speaker open while idle,
+    // costing coreaudiod CPU and blocking idle sleep (seen 2026-12-01).
+    if let Err(e) = stream.pause() {
+        warn!("[AUDIO_WAKE] Could not stop wake stream: {}", e);
+    }
     drop(stream);
     info!("[AUDIO_WAKE] Audio wake completed");
 
@@ -177,6 +184,10 @@ pub async fn wake_audio_connection_for_swap(speaker_device_name: &str) -> Result
         };
         stream.play()?;
         std::thread::sleep(AUDIO_WAKE_SWAP_DURATION);
+        // Fork: stop before dropping; see wake_audio_connection_sync.
+        if let Err(e) = stream.pause() {
+            warn!("[AUDIO_WAKE] Could not stop hot-swap wake stream: {}", e);
+        }
         drop(stream);
         info!("[AUDIO_WAKE] Hot-swap wake completed");
         Ok(())
