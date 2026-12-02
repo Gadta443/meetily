@@ -34,7 +34,7 @@ env:
 jobs:
   build-macos:
     name: Build macOS (Apple Silicon)
-    runs-on: macos-latest
+    runs-on: macos-15  # macos-latest arm64 sat unqueued all day 2026-12-02
     permissions:
       contents: write
 
